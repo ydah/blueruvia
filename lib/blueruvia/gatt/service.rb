@@ -1,0 +1,76 @@
+# frozen_string_literal: true
+
+module BlueRuvia
+  module GATT
+    class Service
+      attr_reader :uuid, :device
+
+      # @param uuid [String]
+      # @param primary [Boolean]
+      # @param device [Device]
+      def initialize(uuid:, device:, primary: true)
+        @uuid = uuid
+        @primary = primary
+        @device = device
+      end
+
+      # @return [Boolean]
+      def primary?
+        @primary
+      end
+
+      # @param uuid [String] characteristic UUID or name
+      # @return [GATT::Characteristic]
+      # @raise [Errors::NotFoundError]
+      def get_characteristic(uuid)
+        chars = get_characteristics(uuid)
+        raise Errors::NotFoundError, "Characteristic not found: #{uuid}" if chars.empty?
+
+        chars.first
+      end
+
+      # @param uuid [String, nil] optional UUID filter
+      # @return [Array<GATT::Characteristic>]
+      def get_characteristics(uuid = nil)
+        raise Errors::NotSupportedError, 'No adapter available' unless adapter
+
+        canonical = uuid ? UUID.canonical(uuid) : nil
+        raw_chars = adapter.discover_characteristics(device.address, @uuid)
+
+        raw_chars
+          .select { |c| canonical.nil? || c[:uuid] == canonical }
+          .map { |c| build_characteristic(c) }
+      end
+
+      # @param uuid [String]
+      # @return [GATT::Service]
+      # @raise [Errors::NotFoundError]
+      def get_included_service(uuid)
+        services = get_included_services(uuid)
+        raise Errors::NotFoundError, "Included service not found: #{uuid}" if services.empty?
+
+        services.first
+      end
+
+      # @param uuid [String, nil]
+      # @return [Array<GATT::Service>]
+      def get_included_services(_uuid = nil)
+        []
+      end
+
+      private
+
+      def adapter
+        device.send(:adapter)
+      end
+
+      def build_characteristic(raw)
+        Characteristic.new(
+          uuid: raw[:uuid],
+          service: self,
+          properties: CharacteristicProperties.new(**(raw[:properties] || {}))
+        )
+      end
+    end
+  end
+end
