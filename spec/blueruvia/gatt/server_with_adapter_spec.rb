@@ -1,0 +1,65 @@
+# frozen_string_literal: true
+
+RSpec.describe BlueRuvia::GATT::Server do
+  let(:mock_adapter) { BlueRuvia::Adapters::Mock.new }
+  let(:device) { BlueRuvia::Device.new(id: '1', name: 'Test', address: 'AA:BB:CC:DD:EE:FF', adapter: mock_adapter) }
+  let(:server) { device.gatt }
+
+  describe '#connect' do
+    it 'connects via adapter and sets connected state' do
+      server.connect
+      expect(device).to be_connected
+    end
+  end
+
+  describe '#disconnect' do
+    before { server.connect }
+
+    it 'disconnects via adapter' do
+      server.disconnect
+      expect(device).not_to be_connected
+    end
+  end
+
+  describe '#get_primary_services' do
+    before do
+      server.connect
+      mock_adapter.services['AA:BB:CC:DD:EE:FF'] = [
+        { uuid: '0000180d-0000-1000-8000-00805f9b34fb', primary: true },
+        { uuid: '0000180f-0000-1000-8000-00805f9b34fb', primary: true },
+        { uuid: '00001801-0000-1000-8000-00805f9b34fb', primary: false }
+      ]
+    end
+
+    it 'returns primary services' do
+      services = server.get_primary_services
+      expect(services.size).to eq(2)
+      expect(services).to all(be_a(BlueRuvia::GATT::Service))
+    end
+
+    it 'filters by UUID' do
+      services = server.get_primary_services('heart_rate')
+      expect(services.size).to eq(1)
+      expect(services.first.uuid).to eq('0000180d-0000-1000-8000-00805f9b34fb')
+    end
+  end
+
+  describe '#get_primary_service' do
+    before do
+      server.connect
+      mock_adapter.services['AA:BB:CC:DD:EE:FF'] = [
+        { uuid: '0000180d-0000-1000-8000-00805f9b34fb', primary: true }
+      ]
+    end
+
+    it 'returns a single service' do
+      service = server.get_primary_service('heart_rate')
+      expect(service).to be_a(BlueRuvia::GATT::Service)
+    end
+
+    it 'raises NotFoundError for unknown service' do
+      expect { server.get_primary_service('battery_service') }
+        .to raise_error(BlueRuvia::Errors::NotFoundError)
+    end
+  end
+end
