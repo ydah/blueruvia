@@ -1,31 +1,37 @@
 # frozen_string_literal: true
 
-require_relative "lib/blueruvia/version"
+require_relative 'lib/blueruvia/version'
 
 Gem::Specification.new do |spec|
-  spec.name = "blueruvia"
-  spec.version = Blueruvia::VERSION
-  spec.authors = ["Yudai Takada"]
-  spec.email = ["t.yudai92@gmail.com"]
+  spec.name = 'blueruvia'
+  spec.version = BlueRuvia::VERSION
+  spec.authors = ['Yudai Takada']
+  spec.email = ['t.yudai92@gmail.com']
 
-  spec.summary = "TODO: Write a short summary, because RubyGems requires one."
-  spec.description = "TODO: Write a longer description or delete this line."
-  spec.homepage = "TODO: Put your gem's website or public repo URL here."
-  spec.license = "MIT"
-  spec.required_ruby_version = ">= 3.2.0"
+  spec.summary = 'Web Bluetooth API-style BLE interface for Ruby'
+  spec.description = 'BlueRuvia provides a Web Bluetooth API-inspired interface for interacting with ' \
+                     'Bluetooth Low Energy (BLE) devices from Ruby. It supports GATT operations including ' \
+                     'device scanning, connection management, service discovery, and characteristic ' \
+                     'read/write/notify via platform-native adapters (BlueZ on Linux, CoreBluetooth on macOS).'
+  spec.homepage = 'https://github.com/ydah/blueruvia'
+  spec.license = 'MIT'
+  spec.required_ruby_version = '>= 3.2.0'
 
-  spec.metadata["allowed_push_host"] = "TODO: Set to your gem server 'https://example.com'"
-  spec.metadata["homepage_uri"] = spec.homepage
-  spec.metadata["source_code_uri"] = "TODO: Put your gem's public repo URL here."
+  spec.metadata['allowed_push_host'] = 'https://rubygems.org'
+  spec.metadata['homepage_uri'] = spec.homepage
+  spec.metadata['source_code_uri'] = 'https://github.com/ydah/blueruvia'
+  spec.metadata['rubygems_mfa_required'] = 'true'
 
   gemspec = File.basename(__FILE__)
   spec.files = IO.popen(%w[git ls-files -z], chdir: __dir__, err: IO::NULL) do |ls|
     ls.readlines("\x0", chomp: true).reject do |f|
       (f == gemspec) ||
-        f.start_with?(*%w[bin/ Gemfile .gitignore .rspec spec/ .github/])
+        f.start_with?(*%w[bin/ Gemfile .gitignore .rspec spec/ .github/ .idea/])
     end
   end
-  spec.bindir = "exe"
+  spec.bindir = 'exe'
   spec.executables = spec.files.grep(%r{\Aexe/}) { |f| File.basename(f) }
-  spec.require_paths = ["lib"]
+  spec.require_paths = ['lib']
+
+  spec.add_dependency 'concurrent-ruby', '~> 1.2'
 end
