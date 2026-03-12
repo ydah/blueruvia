@@ -1,38 +1,164 @@
-# Blueruvia
+# BlueRuvia
 
-TODO: Delete this and the text below, and describe your gem
+[![CI](https://github.com/ydah/blueruvia/actions/workflows/ci.yml/badge.svg)](https://github.com/ydah/blueruvia/actions/workflows/ci.yml)
+[![Gem Version](https://badge.fury.io/rb/blueruvia.svg)](https://badge.fury.io/rb/blueruvia)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
-Welcome to your new gem! In this directory, you'll find the files you need to be able to package up your Ruby library into a gem. Put your Ruby code in the file `lib/blueruvia`. To experiment with that code, run `bin/console` for an interactive prompt.
+Web Bluetooth API-style BLE interface for Ruby.
+
+BlueRuvia provides a Web Bluetooth API-inspired interface for interacting with Bluetooth Low Energy (BLE) devices from Ruby. It supports GATT operations including device scanning, connection management, service discovery, and characteristic read/write/notify via platform-native adapters.
 
 ## Installation
-
-TODO: Replace `UPDATE_WITH_YOUR_GEM_NAME_IMMEDIATELY_AFTER_RELEASE_TO_RUBYGEMS_ORG` with your gem name right after releasing it to RubyGems.org. Please do not do it earlier due to security reasons. Alternatively, replace this section with instructions to install your gem from git if you don't plan to release to RubyGems.org.
 
 Install the gem and add to the application's Gemfile by executing:
 
 ```bash
-bundle add UPDATE_WITH_YOUR_GEM_NAME_IMMEDIATELY_AFTER_RELEASE_TO_RUBYGEMS_ORG
+bundle add blueruvia
 ```
 
 If bundler is not being used to manage dependencies, install the gem by executing:
 
 ```bash
-gem install UPDATE_WITH_YOUR_GEM_NAME_IMMEDIATELY_AFTER_RELEASE_TO_RUBYGEMS_ORG
+gem install blueruvia
+```
+
+### System Requirements
+
+- **Ruby** >= 3.2
+- **Linux**: BlueZ 5.50+ and D-Bus (`sudo apt-get install libdbus-1-dev`)
+- **macOS**: CoreBluetooth support (planned for Phase 2)
+
+## Quick Start
+
+```ruby
+require 'blueruvia'
+
+# Scan for a heart rate monitor
+device = BlueRuvia::Bluetooth.request_device(
+  filters: [{ services: ['heart_rate'] }]
+)
+
+puts "Found: #{device.name} (#{device.address})"
+
+# Connect to the GATT server
+device.gatt.connect
+
+# Get the Heart Rate service
+service = device.gatt.get_primary_service('heart_rate')
+
+# Read the Heart Rate Measurement characteristic
+char = service.get_characteristic('heart_rate_measurement')
+
+# Subscribe to notifications
+char.on(:value_changed) do |value|
+  heart_rate = value.unpack1('xC')
+  puts "Heart Rate: #{heart_rate} bpm"
+end
+
+char.start_notifications
+sleep(30)
+
+# Clean up
+char.stop_notifications
+device.gatt.disconnect
 ```
 
 ## Usage
 
-TODO: Write usage instructions here
+### Device Scanning
+
+```ruby
+# Filter by service UUID
+device = BlueRuvia::Bluetooth.request_device(
+  filters: [{ services: ['heart_rate'] }]
+)
+
+# Filter by device name prefix
+device = BlueRuvia::Bluetooth.request_device(
+  filters: [{ name_prefix: 'Arduino' }],
+  optional_services: ['battery_service']
+)
+
+# Accept all devices
+device = BlueRuvia::Bluetooth.request_device(
+  accept_all_devices: true,
+  optional_services: ['generic_access']
+)
+```
+
+### GATT Server Connection
+
+```ruby
+device.gatt.connect
+puts "Connected: #{device.connected?}"
+
+# Discover services
+services = device.gatt.get_primary_services
+services.each { |s| puts "Service: #{s.uuid}" }
+
+device.gatt.disconnect
+```
+
+### Reading and Writing Characteristics
+
+```ruby
+# Read a value
+value = char.read_value
+battery_level = value.unpack1('C')
+puts "Battery: #{battery_level}%"
+
+# Write with response
+char.write_value([0x01, 0x02, 0x03].pack('C*'))
+
+# Write without response
+char.write_value_without_response([0xFF].pack('C'))
+```
+
+### Notifications
+
+```ruby
+char.on(:value_changed) do |value|
+  puts "New value: #{value.unpack1('C')}"
+end
+
+char.start_notifications
+
+# ... later
+char.stop_notifications
+```
+
+### Configuration
+
+```ruby
+BlueRuvia.configure do |config|
+  config.adapter = :bluez           # :auto, :bluez, :core_bluetooth
+  config.scan_timeout = 15          # Scan timeout in seconds
+  config.connection_timeout = 10    # Connection timeout in seconds
+  config.log_level = :info          # :debug, :info, :warn, :error
+  config.logger = Logger.new($stdout)
+end
+```
+
+## Supported Platforms
+
+| Platform | Adapter | Status |
+|----------|---------|--------|
+| Linux | BlueZ (D-Bus) | ✅ Supported |
+| macOS | CoreBluetooth | 🔜 Planned (Phase 2) |
 
 ## Development
 
 After checking out the repo, run `bin/setup` to install dependencies. Then, run `rake spec` to run the tests. You can also run `bin/console` for an interactive prompt that will allow you to experiment.
 
-To install this gem onto your local machine, run `bundle exec rake install`. To release a new version, update the version number in `version.rb`, and then run `bundle exec rake release`, which will create a git tag for the version, push git commits and the created tag, and push the `.gem` file to [rubygems.org](https://rubygems.org).
+```bash
+bundle install
+bundle exec rake spec
+bundle exec rubocop
+```
 
 ## Contributing
 
-Bug reports and pull requests are welcome on GitHub at https://github.com/[USERNAME]/blueruvia.
+Bug reports and pull requests are welcome on GitHub at https://github.com/ydah/blueruvia.
 
 ## License
 
