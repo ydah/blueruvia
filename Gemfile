@@ -10,6 +10,7 @@ gem 'logger'
 gem 'rake', '~> 13.0'
 
 gem 'dbus', '~> 0.16' if RUBY_PLATFORM.include?('linux')
+gem 'ffi', '~> 1.15'
 
 group :development, :test do
   gem 'rspec', '~> 3.12'
