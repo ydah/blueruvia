@@ -40,6 +40,7 @@ module BlueRuvia
 
       # @return [void]
       def reset!
+        @adapter&.close if @adapter.respond_to?(:close)
         @adapter = nil
         @devices = nil
         @scanning = false

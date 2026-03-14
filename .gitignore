@@ -9,6 +9,7 @@
 /tmp/
 .rspec_status
 .rubocop_cache/
+.swift_module_cache/
 Gemfile.lock
 *.bundle
 *.gem
