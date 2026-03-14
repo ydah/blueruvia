@@ -16,7 +16,7 @@ module BlueRuvia
         # @return [DBus::SystemBus]
         def bus
           @bus ||= begin
-            require 'dbus'
+            Kernel.require('dbus')
             ::DBus::SystemBus.instance
           rescue LoadError
             raise Errors::AdapterNotFoundError,
