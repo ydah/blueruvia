@@ -10,23 +10,32 @@ BlueRuvia provides a Web Bluetooth API-inspired interface for interacting with B
 
 ## Installation
 
-Install the gem and add to the application's Gemfile by executing:
+Install the gem and add the platform adapter dependency your runtime needs:
 
 ```bash
 bundle add blueruvia
+bundle add dbus     # Linux / BlueZ
+# bundle add ffi    # macOS CoreBluetooth Phase 2 scaffold
 ```
 
 If bundler is not being used to manage dependencies, install the gem by executing:
 
 ```bash
 gem install blueruvia
+gem install dbus     # Linux / BlueZ
+# gem install ffi    # macOS CoreBluetooth Phase 2 scaffold
 ```
+
+Platform-specific runtime dependencies:
+
+- Linux: `dbus`
+- macOS: `ffi` for the future CoreBluetooth adapter scaffolding
 
 ### System Requirements
 
 - **Ruby** >= 3.2
 - **Linux**: BlueZ 5.50+ and D-Bus (`sudo apt-get install libdbus-1-dev`)
-- **macOS**: CoreBluetooth support (planned for Phase 2)
+- **macOS**: CoreBluetooth adapter scaffolding is present, but BLE operations still raise `NotSupportedError`
 
 ## Quick Start
 
@@ -84,6 +93,17 @@ device = BlueRuvia::Bluetooth.request_device(
   accept_all_devices: true,
   optional_services: ['generic_access']
 )
+
+# Filter by manufacturer data prefix
+device = BlueRuvia::Bluetooth.request_device(
+  filters: [
+    {
+      manufacturer_data: [
+        { company_identifier: 76, data_prefix: [0x01, 0x02] }
+      ]
+    }
+  ]
+)
 ```
 
 ### GATT Server Connection
@@ -134,6 +154,7 @@ BlueRuvia.configure do |config|
   config.adapter = :bluez           # :auto, :bluez, :core_bluetooth
   config.scan_timeout = 15          # Scan timeout in seconds
   config.connection_timeout = 10    # Connection timeout in seconds
+  config.device_selector = :first   # :first, :strongest, or a custom lambda
   config.log_level = :info          # :debug, :info, :warn, :error
   config.logger = Logger.new($stdout)
 end
@@ -144,15 +165,16 @@ end
 | Platform | Adapter | Status |
 |----------|---------|--------|
 | Linux | BlueZ (D-Bus) | ✅ Supported |
-| macOS | CoreBluetooth | 🔜 Planned (Phase 2) |
+| macOS | CoreBluetooth | ⚠️ Scaffolded, not yet functional |
 
 ## Development
 
-After checking out the repo, run `bin/setup` to install dependencies. Then, run `rake spec` to run the tests. You can also run `bin/console` for an interactive prompt that will allow you to experiment.
+After checking out the repo, install dependencies and run the standard checks:
 
 ```bash
 bundle install
-bundle exec rake spec
+bundle exec rake
+bundle exec rspec
 bundle exec rubocop
 ```
 

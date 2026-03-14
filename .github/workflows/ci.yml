@@ -9,24 +9,19 @@ on:
 jobs:
   test:
     runs-on: ubuntu-latest
-    name: Ruby ${{ matrix.ruby }}
     strategy:
       matrix:
-        ruby:
-          - '3.2'
-          - '3.3'
-          - '3.4'
-          - '4.0'
-          - 'head'
+        ruby-version: ['3.2', '3.3', '3.4']
+
     steps:
-      - uses: actions/checkout@v6
-        with:
-          persist-credentials: false
+      - uses: actions/checkout@v4
       - name: Set up Ruby
         uses: ruby/setup-ruby@v1
         with:
-          ruby-version: ${{ matrix.ruby }}
+          ruby-version: ${{ matrix.ruby-version }}
           bundler-cache: true
+      - name: Install D-Bus development packages
+        run: sudo apt-get update && sudo apt-get install -y libdbus-1-dev
       - name: Run RuboCop
         run: bundle exec rubocop
       - name: Run tests

@@ -61,7 +61,8 @@ module BlueRuvia
           require_relative 'adapters/bluez'
           Adapters::BlueZ.new
         when :core_bluetooth
-          raise Errors::NotSupportedError, 'CoreBluetooth adapter is not yet implemented'
+          require_relative 'adapters/core_bluetooth'
+          Adapters::CoreBluetooth.new
         else
           raise Errors::AdapterNotFoundError, 'No suitable Bluetooth adapter found'
         end

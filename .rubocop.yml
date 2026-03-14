@@ -5,6 +5,7 @@ AllCops:
   TargetRubyVersion: 3.2
   NewCops: enable
   SuggestExtensions: false
+  CacheRootDirectory: .rubocop_cache
 
 Style/Documentation:
   Enabled: false
