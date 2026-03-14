@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'concurrent'
+require 'securerandom'
 
 module BlueRuvia
   module Adapters
@@ -9,6 +10,8 @@ module BlueRuvia
         def initialize(dbus_connection)
           @dbus_connection = dbus_connection
           @subscriptions = Concurrent::Map.new
+          @registrations = Concurrent::Map.new
+          @mutex = Mutex.new
           @thread_pool = Concurrent::CachedThreadPool.new
         end
 
@@ -19,19 +22,23 @@ module BlueRuvia
         # @return [String] subscription ID
         def subscribe(object_path, interface, signal_name, &callback)
           subscription_id = SecureRandom.uuid
-          @subscriptions[subscription_id] = {
-            object_path: object_path,
-            interface: interface,
-            signal_name: signal_name,
-            callback: callback
-          }
+          subscription = build_subscription(object_path, interface, signal_name, callback)
+
+          @mutex.synchronize do
+            @subscriptions[subscription_id] = subscription
+            ensure_registration(subscription)
+          end
+
           subscription_id
         end
 
         # @param subscription_id [String]
         # @return [void]
         def unsubscribe(subscription_id)
-          @subscriptions.delete(subscription_id)
+          @mutex.synchronize do
+            subscription = @subscriptions.delete(subscription_id)
+            unregister(subscription)
+          end
         end
 
         # @return [void]
@@ -45,19 +52,68 @@ module BlueRuvia
         # @param args [Array]
         # @return [void]
         def dispatch(object_path, interface, signal_name, args)
-          @subscriptions.each_value do |sub|
-            next unless matches_subscription?(sub, object_path, interface, signal_name)
+          matching_subscriptions = @mutex.synchronize do
+            @subscriptions.values.select do |subscription|
+              matches_subscription?(subscription, object_path, interface, signal_name)
+            end
+          end
 
-            @thread_pool.post { sub[:callback].call(args) }
+          matching_subscriptions.each do |subscription|
+            @thread_pool.post { subscription[:callback].call(args) }
           end
         end
 
         private
 
-        def matches_subscription?(sub, object_path, interface, signal_name)
-          sub[:object_path] == object_path &&
-            sub[:interface] == interface &&
-            sub[:signal_name] == signal_name
+        def build_subscription(object_path, interface, signal_name, callback)
+          {
+            object_path: object_path,
+            interface: interface,
+            signal_name: signal_name,
+            callback: callback,
+            key: subscription_key(object_path, interface, signal_name)
+          }
+        end
+
+        def ensure_registration(subscription)
+          registration = @registrations[subscription[:key]]
+          if registration
+            registration[:count] += 1
+            return
+          end
+
+          rule = @dbus_connection.add_match_rule(
+            path: subscription[:object_path],
+            interface: subscription[:interface],
+            signal_name: subscription[:signal_name]
+          ) do |args|
+            dispatch(subscription[:object_path], subscription[:interface], subscription[:signal_name], args)
+          end
+
+          @registrations[subscription[:key]] = { count: 1, rule: rule }
+        end
+
+        def unregister(subscription)
+          return unless subscription
+
+          registration = @registrations[subscription[:key]]
+          return unless registration
+
+          registration[:count] -= 1
+          return unless registration[:count] <= 0
+
+          @dbus_connection.remove_match_rule(registration[:rule])
+          @registrations.delete(subscription[:key])
+        end
+
+        def subscription_key(object_path, interface, signal_name)
+          [object_path, interface, signal_name].join('|')
+        end
+
+        def matches_subscription?(subscription, object_path, interface, signal_name)
+          subscription[:object_path] == object_path &&
+            subscription[:interface] == interface &&
+            subscription[:signal_name] == signal_name
         end
       end
     end

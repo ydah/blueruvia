@@ -1,0 +1,290 @@
+# frozen_string_literal: true
+
+# rubocop:disable RSpec/MultipleMemoizedHelpers, RSpec/MultipleExpectations, RSpec/ExampleLength, RSpec/VerifiedDoubles
+
+require 'blueruvia/adapters/bluez'
+
+RSpec.describe BlueRuvia::Adapters::BlueZ do
+  let(:dbus_connection) { instance_double(BlueRuvia::Adapters::BlueZ::DBusConnection) }
+  let(:object_manager) { instance_double(BlueRuvia::Adapters::BlueZ::ObjectManager) }
+  let(:signal_handler) { instance_double(BlueRuvia::Adapters::BlueZ::SignalHandler) }
+  let(:adapter_proxy) { double('AdapterProxy', SetDiscoveryFilter: nil, StartDiscovery: nil, StopDiscovery: nil) }
+  let(:device_proxy) { double('DeviceProxy', Connect: nil, Disconnect: nil) }
+  let(:characteristic_proxy) do
+    double('CharacteristicProxy', ReadValue: [[1, 2, 3]], WriteValue: nil, StartNotify: nil, StopNotify: nil)
+  end
+  let(:descriptor_proxy) { double('DescriptorProxy', ReadValue: [[4, 5]], WriteValue: nil) }
+  let(:service_objects) do
+    {
+      '/org/bluez/hci0/dev_AA_BB/service0001' => {
+        described_class::SERVICE_INTERFACE => {
+          'UUID' => '0000180d-0000-1000-8000-00805f9b34fb',
+          'Primary' => true,
+          'Includes' => ['/org/bluez/hci0/dev_AA_BB/service0002']
+        }
+      },
+      '/org/bluez/hci0/dev_AA_BB/service0002' => {
+        described_class::SERVICE_INTERFACE => {
+          'UUID' => '0000180f-0000-1000-8000-00805f9b34fb',
+          'Primary' => true,
+          'Includes' => []
+        }
+      }
+    }
+  end
+  let(:characteristic_objects) do
+    {
+      '/org/bluez/hci0/dev_AA_BB/service0001/char0001' => {
+        described_class::CHARACTERISTIC_INTERFACE => {
+          'UUID' => '00002a37-0000-1000-8000-00805f9b34fb',
+          'Flags' => %w[read notify]
+        }
+      },
+      '/org/bluez/hci0/dev_AA_BB/service0002/char0002' => {
+        described_class::CHARACTERISTIC_INTERFACE => {
+          'UUID' => '00002a19-0000-1000-8000-00805f9b34fb',
+          'Flags' => ['read']
+        }
+      }
+    }
+  end
+  let(:descriptor_objects) do
+    {
+      '/org/bluez/hci0/dev_AA_BB/service0001/char0001/desc0001' => {
+        described_class::DESCRIPTOR_INTERFACE => {
+          'UUID' => '00002902-0000-1000-8000-00805f9b34fb'
+        }
+      }
+    }
+  end
+  let(:adapter) do
+    described_class.new(
+      dbus_connection: dbus_connection,
+      object_manager: object_manager,
+      signal_handler: signal_handler,
+      poll_interval: 0
+    )
+  end
+
+  before do
+    allow(dbus_connection).to receive(:adapter_proxy).with(described_class::ADAPTER_PATH).and_return(adapter_proxy)
+    allow(dbus_connection).to receive(:proxy)
+    allow(dbus_connection).to receive(:process)
+    allow(signal_handler).to receive(:unsubscribe)
+    allow(object_manager)
+      .to receive(:find_objects_by_interface)
+      .with(described_class::SERVICE_INTERFACE)
+      .and_return(service_objects)
+    allow(object_manager)
+      .to receive(:find_objects_by_interface)
+      .with(described_class::CHARACTERISTIC_INTERFACE)
+      .and_return(characteristic_objects)
+    allow(object_manager)
+      .to receive(:find_objects_by_interface)
+      .with(described_class::DESCRIPTOR_INTERFACE)
+      .and_return(descriptor_objects)
+  end
+
+  describe '#start_scan' do
+    it 'starts discovery, collects signals, and stops scanning' do
+      allow(signal_handler).to receive(:subscribe) do |_path, _interface, _signal_name, &block|
+        block.call([
+                     '/org/bluez/hci0/dev_AA_BB',
+                     {
+                       described_class::DEVICE_INTERFACE => {
+                         'Address' => 'AA:BB',
+                         'Name' => 'Heart',
+                         'RSSI' => -40,
+                         'UUIDs' => ['0000180d-0000-1000-8000-00805f9b34fb'],
+                         'ManufacturerData' => { 76 => [1, 2, 3] }
+                       }
+                     }
+                   ])
+        'scan-subscription'
+      end
+      allow(adapter).to receive(:process_scan_events) { adapter.stop_scan }
+
+      devices = adapter.start_scan(filters: [{ services: ['heart_rate'] }], timeout: 1)
+
+      expect(adapter_proxy).to have_received(:SetDiscoveryFilter).with(
+        { 'Transport' => 'le', 'UUIDs' => ['0000180d-0000-1000-8000-00805f9b34fb'] }
+      )
+      expect(adapter_proxy).to have_received(:StartDiscovery)
+      expect(adapter_proxy).to have_received(:StopDiscovery)
+      expect(signal_handler).to have_received(:unsubscribe).with('scan-subscription')
+      expect(devices).to eq([
+                              {
+                                address: 'AA:BB',
+                                name: 'Heart',
+                                rssi: -40,
+                                services: ['0000180d-0000-1000-8000-00805f9b34fb'],
+                                manufacturer_data: { 76 => [1, 2, 3].pack('C*') }
+                              }
+                            ])
+    end
+  end
+
+  describe '#connect' do
+    it 'connects to the device and subscribes to property changes' do
+      allow(signal_handler).to receive(:subscribe).and_return('device-subscription')
+      allow(dbus_connection).to receive(:proxy)
+        .with('/org/bluez/hci0/dev_AA_BB', described_class::DEVICE_INTERFACE)
+        .and_return(device_proxy)
+
+      adapter.connect('AA:BB')
+
+      expect(device_proxy).to have_received(:Connect)
+      expect(signal_handler).to have_received(:subscribe).with(
+        '/org/bluez/hci0/dev_AA_BB',
+        described_class::PROPERTIES_INTERFACE,
+        'PropertiesChanged'
+      )
+    end
+  end
+
+  describe '#disconnect' do
+    it 'disconnects from the device and unsubscribes property changes' do
+      allow(signal_handler).to receive(:subscribe).and_return('device-subscription')
+      allow(dbus_connection).to receive(:proxy)
+        .with('/org/bluez/hci0/dev_AA_BB', described_class::DEVICE_INTERFACE)
+        .and_return(device_proxy)
+      adapter.connect('AA:BB')
+
+      adapter.disconnect('AA:BB')
+
+      expect(device_proxy).to have_received(:Disconnect)
+      expect(signal_handler).to have_received(:unsubscribe).with('device-subscription')
+    end
+  end
+
+  describe '#discover_characteristics' do
+    it 'returns characteristics scoped to the requested service' do
+      characteristics = adapter.discover_characteristics('AA:BB', 'heart_rate')
+
+      expect(characteristics).to eq([
+                                      {
+                                        uuid: '00002a37-0000-1000-8000-00805f9b34fb',
+                                        properties: {
+                                          broadcast: false,
+                                          read: true,
+                                          write_without_response: false,
+                                          write: false,
+                                          notify: true,
+                                          indicate: false,
+                                          authenticated_signed_writes: false,
+                                          extended_properties: false
+                                        }
+                                      }
+                                    ])
+    end
+  end
+
+  describe '#discover_included_services' do
+    it 'returns included services for the requested service' do
+      services = adapter.discover_included_services('AA:BB', 'heart_rate')
+
+      expect(services).to eq([
+                               {
+                                 uuid: '0000180f-0000-1000-8000-00805f9b34fb',
+                                 primary: true
+                               }
+                             ])
+    end
+  end
+
+  describe '#read_characteristic' do
+    it 'reads the characteristic value through D-Bus' do
+      allow(dbus_connection).to receive(:proxy)
+        .with('/org/bluez/hci0/dev_AA_BB/service0001/char0001', described_class::CHARACTERISTIC_INTERFACE)
+        .and_return(characteristic_proxy)
+
+      expect(adapter.read_characteristic('AA:BB', 'heart_rate', 'heart_rate_measurement')).to eq([1, 2, 3].pack('C*'))
+    end
+  end
+
+  describe '#write_characteristic' do
+    it 'writes the characteristic value through D-Bus' do
+      allow(dbus_connection).to receive(:proxy)
+        .with('/org/bluez/hci0/dev_AA_BB/service0001/char0001', described_class::CHARACTERISTIC_INTERFACE)
+        .and_return(characteristic_proxy)
+
+      adapter.write_characteristic(
+        'AA:BB',
+        'heart_rate',
+        'heart_rate_measurement',
+        [9].pack('C*'),
+        with_response: false
+      )
+
+      expect(characteristic_proxy).to have_received(:WriteValue).with([9], { 'type' => 'command' })
+    end
+  end
+
+  describe '#subscribe_characteristic' do
+    it 'subscribes to notifications and forwards value updates' do
+      subscription_callback = nil
+      allow(signal_handler).to receive(:subscribe) do |_path, _interface, _signal_name, &block|
+        subscription_callback = block
+        'notification-subscription'
+      end
+      allow(dbus_connection).to receive(:proxy)
+        .with('/org/bluez/hci0/dev_AA_BB/service0001/char0001', described_class::CHARACTERISTIC_INTERFACE)
+        .and_return(characteristic_proxy)
+      values = []
+
+      adapter.subscribe_characteristic('AA:BB', 'heart_rate', 'heart_rate_measurement') { |value| values << value }
+      subscription_callback.call([described_class::CHARACTERISTIC_INTERFACE, { 'Value' => [7, 8] }, {}])
+
+      expect(characteristic_proxy).to have_received(:StartNotify)
+      expect(values).to eq([[7, 8].pack('C*')])
+    end
+  end
+
+  describe '#unsubscribe_characteristic' do
+    it 'stops notification and removes the signal subscription' do
+      allow(signal_handler).to receive(:subscribe).and_return('notification-subscription')
+      allow(dbus_connection).to receive(:proxy)
+        .with('/org/bluez/hci0/dev_AA_BB/service0001/char0001', described_class::CHARACTERISTIC_INTERFACE)
+        .and_return(characteristic_proxy)
+      nil_callback = proc {}
+      adapter.subscribe_characteristic('AA:BB', 'heart_rate', 'heart_rate_measurement', &nil_callback)
+
+      adapter.unsubscribe_characteristic('AA:BB', 'heart_rate', 'heart_rate_measurement')
+
+      expect(characteristic_proxy).to have_received(:StopNotify)
+      expect(signal_handler).to have_received(:unsubscribe).with('notification-subscription')
+    end
+  end
+
+  describe '#discover_descriptors' do
+    it 'returns descriptors scoped to the requested characteristic' do
+      descriptors = adapter.discover_descriptors('AA:BB', 'heart_rate', 'heart_rate_measurement')
+
+      expect(descriptors).to eq([{ uuid: '00002902-0000-1000-8000-00805f9b34fb' }])
+    end
+  end
+
+  describe '#read_descriptor' do
+    it 'reads descriptor values through D-Bus' do
+      allow(dbus_connection).to receive(:proxy)
+        .with('/org/bluez/hci0/dev_AA_BB/service0001/char0001/desc0001', described_class::DESCRIPTOR_INTERFACE)
+        .and_return(descriptor_proxy)
+
+      expect(adapter.read_descriptor('AA:BB', 'heart_rate', 'heart_rate_measurement', '2902')).to eq([4, 5].pack('C*'))
+    end
+  end
+
+  describe '#write_descriptor' do
+    it 'writes descriptor values through D-Bus' do
+      allow(dbus_connection).to receive(:proxy)
+        .with('/org/bluez/hci0/dev_AA_BB/service0001/char0001/desc0001', described_class::DESCRIPTOR_INTERFACE)
+        .and_return(descriptor_proxy)
+
+      adapter.write_descriptor('AA:BB', 'heart_rate', 'heart_rate_measurement', '2902', [6].pack('C*'))
+
+      expect(descriptor_proxy).to have_received(:WriteValue).with([6], {})
+    end
+  end
+end
+
+# rubocop:enable RSpec/MultipleMemoizedHelpers, RSpec/MultipleExpectations, RSpec/ExampleLength, RSpec/VerifiedDoubles

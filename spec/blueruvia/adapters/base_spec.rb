@@ -45,6 +45,12 @@ RSpec.describe BlueRuvia::Adapters::Base do
     end
   end
 
+  describe '#discover_included_services' do
+    it 'raises NotImplementedError' do
+      expect { adapter.discover_included_services('addr', 'svc') }.to raise_error(NotImplementedError)
+    end
+  end
+
   describe '#write_characteristic' do
     it 'raises NotImplementedError' do
       expect { adapter.write_characteristic('addr', 'svc', 'char', 'data') }.to raise_error(NotImplementedError)
@@ -60,6 +66,24 @@ RSpec.describe BlueRuvia::Adapters::Base do
   describe '#unsubscribe_characteristic' do
     it 'raises NotImplementedError' do
       expect { adapter.unsubscribe_characteristic('addr', 'svc', 'char') }.to raise_error(NotImplementedError)
+    end
+  end
+
+  describe '#discover_descriptors' do
+    it 'raises NotImplementedError' do
+      expect { adapter.discover_descriptors('addr', 'svc', 'char') }.to raise_error(NotImplementedError)
+    end
+  end
+
+  describe '#read_descriptor' do
+    it 'raises NotImplementedError' do
+      expect { adapter.read_descriptor('addr', 'svc', 'char', 'desc') }.to raise_error(NotImplementedError)
+    end
+  end
+
+  describe '#write_descriptor' do
+    it 'raises NotImplementedError' do
+      expect { adapter.write_descriptor('addr', 'svc', 'char', 'desc', 'data') }.to raise_error(NotImplementedError)
     end
   end
 end

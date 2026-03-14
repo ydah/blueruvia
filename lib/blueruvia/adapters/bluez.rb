@@ -2,24 +2,38 @@
 
 require 'concurrent'
 require_relative 'base'
-require_relative 'bluez/dbus_connection'
-require_relative 'bluez/object_manager'
-require_relative 'bluez/signal_handler'
 
 module BlueRuvia
   module Adapters
     class BlueZ < Base # rubocop:disable Metrics/ClassLength
+      require_relative 'bluez/dbus_connection'
+      require_relative 'bluez/object_manager'
+      require_relative 'bluez/signal_handler'
+
+      OBJECT_MANAGER_INTERFACE = 'org.freedesktop.DBus.ObjectManager'
+      PROPERTIES_INTERFACE = 'org.freedesktop.DBus.Properties'
       ADAPTER_PATH = '/org/bluez/hci0'
       DEVICE_INTERFACE = 'org.bluez.Device1'
       SERVICE_INTERFACE = 'org.bluez.GattService1'
       CHARACTERISTIC_INTERFACE = 'org.bluez.GattCharacteristic1'
+      DESCRIPTOR_INTERFACE = 'org.bluez.GattDescriptor1'
+      POLL_INTERVAL = 0.1
 
-      def initialize
-        super
-        @dbus_connection = DBusConnection.new
-        @object_manager = ObjectManager.new(@dbus_connection)
-        @signal_handler = SignalHandler.new(@dbus_connection)
+      def initialize(
+        dbus_connection: DBusConnection.new,
+        object_manager: nil,
+        signal_handler: nil,
+        poll_interval: POLL_INTERVAL
+      )
+        super()
+        @dbus_connection = dbus_connection
+        @object_manager = object_manager || ObjectManager.new(@dbus_connection)
+        @signal_handler = signal_handler || SignalHandler.new(@dbus_connection)
+        @poll_interval = poll_interval
         @scanning = false
+        @notification_subscriptions = {}
+        @device_property_subscriptions = {}
+        @device_states = Concurrent::Map.new
       end
 
       # @return [Boolean]
@@ -27,20 +41,20 @@ module BlueRuvia
         @scanning
       end
 
-      def start_scan(filters: {}, timeout: 10)
+      def start_scan(filters: [], timeout: 10, &)
         adapter_proxy = @dbus_connection.adapter_proxy(ADAPTER_PATH)
-        apply_discovery_filter(adapter_proxy)
+        discovered = Concurrent::Array.new
+        discovery_subscription = subscribe_device_discovery(discovered, &)
+        apply_discovery_filter(adapter_proxy, filters)
         adapter_proxy.StartDiscovery
         @scanning = true
-
-        discovered = Concurrent::Array.new
-        subscribe_device_discovery(discovered)
-
-        sleep(timeout)
-        stop_scan
+        process_scan_events(timeout)
         filter_devices(discovered, filters)
       rescue ::DBus::Error => e
         raise Errors::NetworkError, "D-Bus error during scan: #{e.message}"
+      ensure
+        @signal_handler.unsubscribe(discovery_subscription) if discovery_subscription
+        stop_scan
       end
 
       def stop_scan
@@ -54,8 +68,10 @@ module BlueRuvia
       end
 
       def connect(device_address)
+        subscribe_device_properties(device_address)
         device_proxy = device_proxy_for(device_address)
         device_proxy.Connect
+        update_device_state(device_address, connected: true)
       rescue ::DBus::Error => e
         raise Errors::ConnectionError, "Failed to connect: #{e.message}"
       end
@@ -63,6 +79,8 @@ module BlueRuvia
       def disconnect(device_address)
         device_proxy = device_proxy_for(device_address)
         device_proxy.Disconnect
+        unsubscribe_device_properties(device_address)
+        update_device_state(device_address, connected: false)
       rescue ::DBus::Error => e
         raise Errors::NetworkError, "Failed to disconnect: #{e.message}"
       end
@@ -76,13 +94,24 @@ module BlueRuvia
           .map { |_, interfaces| build_service_hash(interfaces[SERVICE_INTERFACE]) }
       end
 
-      def discover_characteristics(device_address, _service_uuid)
-        device_path = device_path_for(device_address)
+      def discover_characteristics(device_address, service_uuid)
+        service_path = find_service_path(device_address, service_uuid)
         objects = @object_manager.find_objects_by_interface(CHARACTERISTIC_INTERFACE)
 
         objects
-          .select { |path, _| path.start_with?(device_path) }
+          .select { |path, _| path.start_with?(service_path) }
           .map { |_, interfaces| build_characteristic_hash(interfaces[CHARACTERISTIC_INTERFACE]) }
+      end
+
+      def discover_included_services(device_address, service_uuid)
+        service_path = find_service_path(device_address, service_uuid)
+        services = @object_manager.find_objects_by_interface(SERVICE_INTERFACE)
+        service_props = services.dig(service_path, SERVICE_INTERFACE) || {}
+
+        Array(service_props['Includes']).filter_map do |included_path|
+          props = services.dig(included_path, SERVICE_INTERFACE)
+          build_service_hash(props) if props
+        end
       end
 
       def read_characteristic(device_address, service_uuid, char_uuid)
@@ -101,10 +130,13 @@ module BlueRuvia
       end
 
       def subscribe_characteristic(device_address, service_uuid, char_uuid, &callback)
-        char_proxy = find_characteristic_proxy(device_address, service_uuid, char_uuid)
-        @signal_handler.subscribe(char_proxy.path, 'org.freedesktop.DBus.Properties', 'PropertiesChanged') do |args|
-          handle_value_changed(args, &callback)
-        end
+        characteristic_path = find_characteristic_path(device_address, service_uuid, char_uuid)
+        subscription_id =
+          @signal_handler.subscribe(characteristic_path, PROPERTIES_INTERFACE, 'PropertiesChanged') do |args|
+            handle_value_changed(args, &callback)
+          end
+        @notification_subscriptions[notification_key(device_address, service_uuid, char_uuid)] = subscription_id
+        char_proxy = @dbus_connection.proxy(characteristic_path, CHARACTERISTIC_INTERFACE)
         char_proxy.StartNotify
       rescue ::DBus::Error => e
         raise Errors::NetworkError, "Failed to subscribe: #{e.message}"
@@ -113,43 +145,60 @@ module BlueRuvia
       def unsubscribe_characteristic(device_address, service_uuid, char_uuid)
         char_proxy = find_characteristic_proxy(device_address, service_uuid, char_uuid)
         char_proxy.StopNotify
+        subscription_id = @notification_subscriptions.delete(notification_key(device_address, service_uuid, char_uuid))
+        @signal_handler.unsubscribe(subscription_id) if subscription_id
       rescue ::DBus::Error => e
         raise Errors::NetworkError, "Failed to unsubscribe: #{e.message}"
       end
 
+      def discover_descriptors(device_address, service_uuid, char_uuid)
+        characteristic_path = find_characteristic_path(device_address, service_uuid, char_uuid)
+        objects = @object_manager.find_objects_by_interface(DESCRIPTOR_INTERFACE)
+
+        objects
+          .select { |path, _| path.start_with?(characteristic_path) }
+          .map { |_, interfaces| build_descriptor_hash(interfaces[DESCRIPTOR_INTERFACE]) }
+      end
+
+      def read_descriptor(device_address, service_uuid, char_uuid, descriptor_uuid)
+        descriptor_proxy = find_descriptor_proxy(device_address, service_uuid, char_uuid, descriptor_uuid)
+        descriptor_proxy.ReadValue({}).first.pack('C*')
+      rescue ::DBus::Error => e
+        raise Errors::NetworkError, "Failed to read descriptor: #{e.message}"
+      end
+
+      def write_descriptor(device_address, service_uuid, char_uuid, descriptor_uuid, data)
+        descriptor_proxy = find_descriptor_proxy(device_address, service_uuid, char_uuid, descriptor_uuid)
+        descriptor_proxy.WriteValue(data.unpack('C*'), {})
+      rescue ::DBus::Error => e
+        raise Errors::NetworkError, "Failed to write descriptor: #{e.message}"
+      end
+
       private
 
-      def apply_discovery_filter(adapter_proxy)
-        adapter_proxy.SetDiscoveryFilter({ 'Transport' => 'le' })
+      def apply_discovery_filter(adapter_proxy, filters)
+        discovery_filter = { 'Transport' => 'le' }
+        uuid_filter = filters.flat_map { |filter| filter.fetch(:services, []) }.map { |uuid| UUID.canonical(uuid) }.uniq
+        discovery_filter['UUIDs'] = uuid_filter if uuid_filter.any?
+        adapter_proxy.SetDiscoveryFilter(discovery_filter)
       end
 
       def subscribe_device_discovery(discovered)
-        @signal_handler.subscribe('/', 'org.freedesktop.DBus.ObjectManager', 'InterfacesAdded') do |args|
+        @signal_handler.subscribe('/', OBJECT_MANAGER_INTERFACE, 'InterfacesAdded') do |args|
           _, interfaces = args
           next unless interfaces.key?(DEVICE_INTERFACE)
 
-          props = interfaces[DEVICE_INTERFACE]
-          discovered << {
-            address: props['Address'],
-            name: props['Name'],
-            rssi: props['RSSI'],
-            services: props['UUIDs'] || []
-          }
+          device_info = build_device_info(interfaces[DEVICE_INTERFACE])
+          discovered << device_info
+          yield(device_info) if block_given?
         end
       end
 
       def filter_devices(discovered, filters)
         return discovered.to_a if filters.empty?
 
-        discovered.select { |device| scan_filter_match?(device, filters) }
-      end
-
-      def scan_filter_match?(device, filters)
-        return true if filters.empty?
-        return true unless filters[:services]
-
-        required = filters[:services].map { |s| UUID.canonical(s) }
-        (required - (device[:services] || [])).empty?
+        options = RequestDeviceOptions.new(filters: filters)
+        discovered.select { |device| options.matches?(device) }.to_a
       end
 
       def device_path_for(address)
@@ -161,17 +210,76 @@ module BlueRuvia
         @dbus_connection.proxy(path, DEVICE_INTERFACE)
       end
 
-      def find_characteristic_proxy(device_address, _service_uuid, char_uuid)
+      def subscribe_device_properties(device_address)
         device_path = device_path_for(device_address)
+        subscription_id = @signal_handler.subscribe(device_path, PROPERTIES_INTERFACE, 'PropertiesChanged') do |args|
+          handle_device_properties_changed(device_address, args)
+        end
+        @device_property_subscriptions[device_address] = subscription_id
+      end
+
+      def unsubscribe_device_properties(device_address)
+        subscription_id = @device_property_subscriptions.delete(device_address)
+        @signal_handler.unsubscribe(subscription_id) if subscription_id
+      end
+
+      def find_service_path(device_address, service_uuid)
+        device_path = device_path_for(device_address)
+        canonical_uuid = UUID.canonical(service_uuid)
+        services = @object_manager.find_objects_by_interface(SERVICE_INTERFACE)
+
+        service_path, = services.find do |path, interfaces|
+          path.start_with?(device_path) && interfaces[SERVICE_INTERFACE]['UUID'] == canonical_uuid
+        end
+
+        raise Errors::NotFoundError, "Service not found: #{service_uuid}" unless service_path
+
+        service_path
+      end
+
+      def find_characteristic_path(device_address, service_uuid, char_uuid)
+        service_path = find_service_path(device_address, service_uuid)
+        canonical_uuid = UUID.canonical(char_uuid)
         objects = @object_manager.find_objects_by_interface(CHARACTERISTIC_INTERFACE)
 
         path, = objects.find do |p, interfaces|
-          p.start_with?(device_path) && interfaces[CHARACTERISTIC_INTERFACE]['UUID'] == char_uuid
+          p.start_with?(service_path) && interfaces[CHARACTERISTIC_INTERFACE]['UUID'] == canonical_uuid
         end
 
         raise Errors::NotFoundError, "Characteristic not found: #{char_uuid}" unless path
 
+        path
+      end
+
+      def find_characteristic_proxy(device_address, service_uuid, char_uuid)
+        path = find_characteristic_path(device_address, service_uuid, char_uuid)
         @dbus_connection.proxy(path, CHARACTERISTIC_INTERFACE)
+      end
+
+      def find_descriptor_proxy(device_address, service_uuid, char_uuid, descriptor_uuid)
+        characteristic_path = find_characteristic_path(device_address, service_uuid, char_uuid)
+        canonical_uuid = UUID.canonical(descriptor_uuid)
+        objects = @object_manager.find_objects_by_interface(DESCRIPTOR_INTERFACE)
+
+        path, = objects.find do |descriptor_path, interfaces|
+          descriptor_path.start_with?(characteristic_path) &&
+            interfaces[DESCRIPTOR_INTERFACE]['UUID'] == canonical_uuid
+        end
+
+        raise Errors::NotFoundError, "Descriptor not found: #{descriptor_uuid}" unless path
+
+        @dbus_connection.proxy(path, DESCRIPTOR_INTERFACE)
+      end
+
+      def process_scan_events(timeout)
+        stop_task = Concurrent::ScheduledTask.execute(timeout) { stop_scan }
+
+        while @scanning
+          @dbus_connection.process
+          sleep(@poll_interval)
+        end
+
+        stop_task.wait
       end
 
       def build_service_hash(props)
@@ -182,6 +290,20 @@ module BlueRuvia
         {
           uuid: props['UUID'],
           properties: parse_characteristic_flags(props['Flags'] || [])
+        }
+      end
+
+      def build_descriptor_hash(props)
+        { uuid: props['UUID'] }
+      end
+
+      def build_device_info(props)
+        {
+          address: props['Address'],
+          name: props['Name'],
+          rssi: props['RSSI'],
+          services: props['UUIDs'] || [],
+          manufacturer_data: normalize_manufacturer_data(props['ManufacturerData'])
         }
       end
 
@@ -204,6 +326,30 @@ module BlueRuvia
 
         value = changed['Value'].pack('C*')
         callback.call(value)
+      end
+
+      def handle_device_properties_changed(device_address, args)
+        _interface, changed, = args
+        return unless changed.key?('Connected')
+
+        update_device_state(device_address, connected: changed['Connected'])
+      end
+
+      def update_device_state(device_address, connected:)
+        @device_states[device_address] ||= {}
+        @device_states[device_address][:connected] = connected
+      end
+
+      def normalize_manufacturer_data(manufacturer_data)
+        return {} unless manufacturer_data
+
+        manufacturer_data.to_h do |company_id, payload|
+          [Integer(company_id), payload.pack('C*')]
+        end
+      end
+
+      def notification_key(device_address, service_uuid, char_uuid)
+        [device_address, UUID.canonical(service_uuid), UUID.canonical(char_uuid)].join('|')
       end
     end
   end
