@@ -33,6 +33,7 @@ module BlueRuvia
         @scanning = false
         @notification_subscriptions = {}
         @device_property_subscriptions = {}
+        @disconnection_callbacks = Concurrent::Map.new
         @device_states = Concurrent::Map.new
       end
 
@@ -83,6 +84,19 @@ module BlueRuvia
         update_device_state(device_address, connected: false)
       rescue ::DBus::Error => e
         raise Errors::NetworkError, "Failed to disconnect: #{e.message}"
+      end
+
+      # @param device_address [String]
+      # @param callback [Proc]
+      # @return [void]
+      def register_disconnection_callback(device_address, &callback)
+        @disconnection_callbacks[device_address] = callback
+      end
+
+      # @param device_address [String]
+      # @return [void]
+      def unregister_disconnection_callback(device_address)
+        @disconnection_callbacks.delete(device_address)
       end
 
       def discover_services(device_address)
@@ -332,12 +346,18 @@ module BlueRuvia
         _interface, changed, = args
         return unless changed.key?('Connected')
 
-        update_device_state(device_address, connected: changed['Connected'])
+        connected = changed['Connected']
+        previously_connected = update_device_state(device_address, connected: connected)
+        return unless previously_connected && !connected
+
+        @disconnection_callbacks[device_address]&.call
       end
 
       def update_device_state(device_address, connected:)
         @device_states[device_address] ||= {}
+        previous = @device_states[device_address][:connected]
         @device_states[device_address][:connected] = connected
+        previous
       end
 
       def normalize_manufacturer_data(manufacturer_data)

@@ -40,6 +40,22 @@ RSpec.describe BlueRuvia::Adapters::CoreBluetooth::DelegateProxy do
       expect(matching.size).to eq(1)
       expect(non_matching).to be_empty
     end
+
+    it 'only dispatches disconnect events to matching device listeners' do
+      matching = []
+      non_matching = []
+
+      delegate_proxy.subscribe_device_disconnected('device-1') { |payload| matching << payload }
+      delegate_proxy.subscribe_device_disconnected('device-2') { |payload| non_matching << payload }
+
+      delegate_proxy.dispatch(
+        'name' => 'device_disconnected',
+        'payload' => { 'device_address' => 'device-1' }
+      )
+
+      expect(matching).to eq([{ 'device_address' => 'device-1' }])
+      expect(non_matching).to be_empty
+    end
   end
 end
 # rubocop:enable RSpec/ExampleLength

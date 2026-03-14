@@ -27,6 +27,21 @@ RSpec.describe BlueRuvia::Adapters::Base do
     end
   end
 
+  describe '#register_disconnection_callback' do
+    it 'raises NotImplementedError' do
+      callback = proc { :noop }
+
+      expect { adapter.register_disconnection_callback('AA:BB:CC:DD:EE:FF', &callback) }
+        .to raise_error(NotImplementedError)
+    end
+  end
+
+  describe '#unregister_disconnection_callback' do
+    it 'raises NotImplementedError' do
+      expect { adapter.unregister_disconnection_callback('AA:BB:CC:DD:EE:FF') }.to raise_error(NotImplementedError)
+    end
+  end
+
   describe '#discover_services' do
     it 'raises NotImplementedError' do
       expect { adapter.discover_services('AA:BB:CC:DD:EE:FF') }.to raise_error(NotImplementedError)

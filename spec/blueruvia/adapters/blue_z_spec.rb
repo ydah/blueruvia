@@ -157,6 +157,26 @@ RSpec.describe BlueRuvia::Adapters::BlueZ do
     end
   end
 
+  describe 'disconnection callbacks' do
+    it 'invokes the callback when BlueZ reports a remote disconnect' do
+      subscription_block = nil
+      allow(signal_handler).to receive(:subscribe) do |_path, _interface, _signal_name, &block|
+        subscription_block = block
+        'device-subscription'
+      end
+      allow(dbus_connection).to receive(:proxy)
+        .with('/org/bluez/hci0/dev_AA_BB', described_class::DEVICE_INTERFACE)
+        .and_return(device_proxy)
+
+      events = []
+      adapter.register_disconnection_callback('AA:BB') { events << :disconnected }
+      adapter.connect('AA:BB')
+      subscription_block.call([described_class::DEVICE_INTERFACE, { 'Connected' => false }, []])
+
+      expect(events).to eq([:disconnected])
+    end
+  end
+
   describe '#discover_characteristics' do
     it 'returns characteristics scoped to the requested service' do
       characteristics = adapter.discover_characteristics('AA:BB', 'heart_rate')

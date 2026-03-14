@@ -50,6 +50,14 @@ module BlueRuvia
       @connected = false
     end
 
+    def handle_disconnection!
+      return unless connected?
+
+      mark_disconnected!
+      emit(:gatt_server_disconnected, self)
+      emit(:disconnected, self)
+    end
+
     def update_advertisement_data!(name: nil, rssi: nil, manufacturer_data: nil)
       @name = name unless name.nil?
       @rssi = rssi unless rssi.nil?

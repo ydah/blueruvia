@@ -13,22 +13,25 @@ module BlueRuvia
       # @return [self]
       # @raise [Errors::NotSupportedError] if no adapter is available
       def connect
-        raise Errors::NotSupportedError, 'No adapter available' unless adapter
+        current_adapter = adapter_or_raise
 
-        adapter.connect(device.address)
+        register_disconnection_handler(current_adapter)
+        current_adapter.connect(device.address)
         device.send(:mark_connected!)
         self
+      rescue StandardError
+        current_adapter&.unregister_disconnection_callback(device.address)
+        raise
       end
 
       # @return [void]
       # @raise [Errors::NotSupportedError] if no adapter is available
       def disconnect
-        raise Errors::NotSupportedError, 'No adapter available' unless adapter
+        current_adapter = adapter_or_raise
 
-        adapter.disconnect(device.address)
-        device.send(:mark_disconnected!)
-        device.emit(:gatt_server_disconnected, device)
-        device.emit(:disconnected, device)
+        current_adapter.disconnect(device.address)
+        current_adapter.unregister_disconnection_callback(device.address)
+        device.send(:handle_disconnection!)
       end
 
       # @return [Boolean]
@@ -59,6 +62,16 @@ module BlueRuvia
 
       def adapter
         device.send(:adapter)
+      end
+
+      def adapter_or_raise
+        adapter || raise(Errors::NotSupportedError, 'No adapter available')
+      end
+
+      def register_disconnection_handler(current_adapter)
+        current_adapter.register_disconnection_callback(device.address) do
+          device.send(:handle_disconnection!)
+        end
       end
 
       def ensure_connected!

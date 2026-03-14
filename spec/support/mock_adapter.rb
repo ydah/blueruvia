@@ -16,6 +16,7 @@ module BlueRuvia
         @notifications = {}
         @characteristic_values = {}
         @descriptor_values = {}
+        @disconnection_callbacks = {}
       end
 
       def start_scan(filters: [], timeout: 10) # rubocop:disable Lint/UnusedMethodArgument
@@ -31,6 +32,14 @@ module BlueRuvia
 
       def disconnect(device_address)
         @connected_devices.delete(device_address)
+      end
+
+      def register_disconnection_callback(device_address, &callback)
+        @disconnection_callbacks[device_address] = callback
+      end
+
+      def unregister_disconnection_callback(device_address)
+        @disconnection_callbacks.delete(device_address)
       end
 
       def connected?(device_address)
@@ -88,6 +97,11 @@ module BlueRuvia
       def simulate_notification(char_uuid, value)
         callback = @notifications[char_uuid]
         callback&.call(value)
+      end
+
+      def simulate_disconnection(device_address)
+        @connected_devices.delete(device_address)
+        @disconnection_callbacks[device_address]&.call
       end
     end
   end

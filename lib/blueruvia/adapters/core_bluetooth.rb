@@ -26,6 +26,7 @@ module BlueRuvia
         @client = client
         @delegate_proxy = delegate_proxy
         @notification_listeners = {}
+        @disconnection_listeners = {}
       end
 
       # @param filters [Array<Hash>]
@@ -69,6 +70,22 @@ module BlueRuvia
         client.request('disconnect', { 'device_address' => device_address }, timeout: connection_timeout)
       rescue ProcessClient::CommandError => e
         raise map_command_error(e)
+      end
+
+      # @param device_address [String]
+      # @param callback [Proc]
+      # @return [void]
+      def register_disconnection_callback(device_address, &)
+        unregister_disconnection_callback(device_address)
+        @disconnection_listeners[device_address] =
+          @delegate_proxy.subscribe_device_disconnected(device_address, &)
+      end
+
+      # @param device_address [String]
+      # @return [void]
+      def unregister_disconnection_callback(device_address)
+        listener_id = @disconnection_listeners.delete(device_address)
+        @delegate_proxy.unsubscribe(listener_id) if listener_id
       end
 
       # @param device_address [String]

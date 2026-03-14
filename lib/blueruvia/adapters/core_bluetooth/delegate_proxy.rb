@@ -22,6 +22,10 @@ module BlueRuvia
           )
         end
 
+        def subscribe_device_disconnected(device_address, &)
+          register_listener(:device_disconnected, device_address, &)
+        end
+
         def unsubscribe(listener_id)
           @mutex.synchronize { @listeners.delete(listener_id) }
         end
@@ -52,14 +56,20 @@ module BlueRuvia
         end
 
         def listener_key(message)
+          event_name = message.fetch('name').to_sym
           payload = message.fetch('payload')
           return nil unless payload['device_address']
 
-          notification_key(
-            payload.fetch('device_address'),
-            payload.fetch('service_uuid'),
-            payload.fetch('characteristic_uuid')
-          )
+          case event_name
+          when :characteristic_value_changed
+            notification_key(
+              payload.fetch('device_address'),
+              payload.fetch('service_uuid'),
+              payload.fetch('characteristic_uuid')
+            )
+          when :device_disconnected
+            payload.fetch('device_address')
+          end
         end
 
         def notification_key(device_address, service_uuid, char_uuid)

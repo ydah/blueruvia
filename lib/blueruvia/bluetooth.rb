@@ -24,10 +24,10 @@ module BlueRuvia
           emit_device_found(device_info)
         end
 
-        device_info = select_device(Array(discovered), options)
-        raise Errors::TimeoutError, 'No device found matching the filters' unless device_info
+        device = select_device(Array(discovered), options)
+        raise Errors::TimeoutError, 'No device found matching the filters' unless device
 
-        build_device(device_info)
+        device
       ensure
         stop_scanning!
       end
@@ -90,7 +90,7 @@ module BlueRuvia
       end
 
       def select_device(discovered, options)
-        matches = discovered.select { |device_info| options.matches?(device_info) }
+        matches = discovered.filter_map { |device_info| build_device(device_info) if options.matches?(device_info) }
         matches.empty? ? nil : select_with_strategy(matches)
       end
 
@@ -120,7 +120,7 @@ module BlueRuvia
         when :first
           matches.first
         when :strongest
-          matches.max_by { |device_info| device_info.fetch(:rssi, -Float::INFINITY) }
+          matches.max_by { |device| device.rssi || -Float::INFINITY }
         when Proc
           strategy.call(matches)
         else

@@ -56,6 +56,30 @@ RSpec.describe BlueRuvia::Bluetooth do
       end
     end
 
+    context 'with custom device selector' do
+      let(:selected_classes) { [] }
+
+      before do
+        BlueRuvia.configure do |config|
+          config.device_selector = lambda do |devices|
+            selected_classes.concat(devices.map(&:class))
+            devices.max_by(&:rssi)
+          end
+        end
+        mock_adapter.devices = [
+          { address: 'AA:BB:CC:DD:EE:01', name: 'Weak', rssi: -80, services: [] },
+          { address: 'AA:BB:CC:DD:EE:02', name: 'Strong', rssi: -30, services: [] }
+        ]
+      end
+
+      it 'passes Device instances to the selector block' do
+        device = described_class.request_device(accept_all_devices: true)
+
+        expect(selected_classes).to eq([BlueRuvia::Device, BlueRuvia::Device])
+        expect(device.address).to eq('AA:BB:CC:DD:EE:02')
+      end
+    end
+
     context 'with scan events' do
       before do
         mock_adapter.devices = [

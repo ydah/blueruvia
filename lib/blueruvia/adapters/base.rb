@@ -29,6 +29,19 @@ module BlueRuvia
       end
 
       # @param device_address [String]
+      # @param callback [Proc]
+      # @return [void]
+      def register_disconnection_callback(device_address, &)
+        raise NotImplementedError
+      end
+
+      # @param device_address [String]
+      # @return [void]
+      def unregister_disconnection_callback(device_address)
+        raise NotImplementedError
+      end
+
+      # @param device_address [String]
       # @return [Array<Hash>] discovered services
       def discover_services(device_address)
         raise NotImplementedError

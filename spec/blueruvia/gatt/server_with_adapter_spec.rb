@@ -34,6 +34,22 @@ RSpec.describe BlueRuvia::GATT::Server do
                              [:disconnected, 'AA:BB:CC:DD:EE:FF']
                            ])
     end
+
+    it 'emits disconnect events when the adapter reports a remote disconnect' do
+      events = []
+      device.on(:gatt_server_disconnected) do |event_device|
+        events << [:gatt_server_disconnected, event_device.address]
+      end
+      device.on(:disconnected) { |event_device| events << [:disconnected, event_device.address] }
+
+      mock_adapter.simulate_disconnection('AA:BB:CC:DD:EE:FF')
+
+      expect(device).not_to be_connected
+      expect(events).to eq([
+                             [:gatt_server_disconnected, 'AA:BB:CC:DD:EE:FF'],
+                             [:disconnected, 'AA:BB:CC:DD:EE:FF']
+                           ])
+    end
   end
 
   describe '#get_primary_services' do

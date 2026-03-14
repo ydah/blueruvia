@@ -143,6 +143,25 @@ RSpec.describe BlueRuvia::Adapters::CoreBluetooth do
     end
   end
 
+  describe 'disconnection callbacks' do
+    it 'routes helper disconnect events to the registered callback' do
+      events = []
+
+      adapter.register_disconnection_callback('device-1') { events << :disconnected }
+      delegate_proxy.dispatch(
+        'name' => 'device_disconnected',
+        'payload' => { 'device_address' => 'device-1' }
+      )
+      adapter.unregister_disconnection_callback('device-1')
+      delegate_proxy.dispatch(
+        'name' => 'device_disconnected',
+        'payload' => { 'device_address' => 'device-1' }
+      )
+
+      expect(events).to eq([:disconnected])
+    end
+  end
+
   describe '#close' do
     it 'closes the underlying helper client' do
       allow(client).to receive(:close)
