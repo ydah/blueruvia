@@ -19,6 +19,21 @@ RSpec.describe BlueRuvia::GATT::Server do
       server.disconnect
       expect(device).not_to be_connected
     end
+
+    it 'emits disconnect events on the device' do
+      events = []
+      device.on(:gatt_server_disconnected) do |event_device|
+        events << [:gatt_server_disconnected, event_device.address]
+      end
+      device.on(:disconnected) { |event_device| events << [:disconnected, event_device.address] }
+
+      server.disconnect
+
+      expect(events).to eq([
+                             [:gatt_server_disconnected, 'AA:BB:CC:DD:EE:FF'],
+                             [:disconnected, 'AA:BB:CC:DD:EE:FF']
+                           ])
+    end
   end
 
   describe '#get_primary_services' do

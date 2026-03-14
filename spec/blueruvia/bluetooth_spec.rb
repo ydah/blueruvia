@@ -4,6 +4,7 @@ RSpec.describe BlueRuvia::Bluetooth do
   let(:mock_adapter) { BlueRuvia::Adapters::Mock.new }
 
   before do
+    described_class.reset!
     described_class.send(:adapter=, mock_adapter)
   end
 
@@ -40,6 +41,43 @@ RSpec.describe BlueRuvia::Bluetooth do
       end
     end
 
+    context 'with strongest device selector' do
+      before do
+        BlueRuvia.configure { |config| config.device_selector = :strongest }
+        mock_adapter.devices = [
+          { address: 'AA:BB:CC:DD:EE:01', name: 'Weak', rssi: -80, services: [] },
+          { address: 'AA:BB:CC:DD:EE:02', name: 'Strong', rssi: -30, services: [] }
+        ]
+      end
+
+      it 'returns the strongest matching device' do
+        device = described_class.request_device(accept_all_devices: true)
+        expect(device.address).to eq('AA:BB:CC:DD:EE:02')
+      end
+    end
+
+    context 'with scan events' do
+      before do
+        mock_adapter.devices = [
+          { address: 'AA:BB:CC:DD:EE:FF', name: 'TestDevice', services: [] }
+        ]
+      end
+
+      it 'emits scan lifecycle and device discovery events' do
+        events = []
+
+        described_class.on(:scan_started) { events << :scan_started }
+        described_class.on(:device_found) { |device| events << [:device_found, device.address] }
+        described_class.on(:scan_stopped) { events << :scan_stopped }
+
+        described_class.request_device(accept_all_devices: true)
+
+        expect(events).to eq([:scan_started,
+                              [:device_found, 'AA:BB:CC:DD:EE:FF'],
+                              :scan_stopped])
+      end
+    end
+
     context 'when no device found' do
       before { mock_adapter.devices = [] }
 
@@ -67,6 +105,12 @@ RSpec.describe BlueRuvia::Bluetooth do
       described_class.request_device(accept_all_devices: true)
 
       expect(described_class.devices.size).to eq(1)
+    end
+  end
+
+  describe '.get_devices' do
+    it 'returns the same cached devices as .devices' do
+      expect(described_class.get_devices).to eq(described_class.devices)
     end
   end
 

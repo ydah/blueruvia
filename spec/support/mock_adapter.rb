@@ -3,19 +3,23 @@
 module BlueRuvia
   module Adapters
     class Mock < Base
-      attr_accessor :devices, :services, :characteristics
+      attr_accessor :devices, :services, :characteristics, :included_services, :descriptors
 
       def initialize
         super
         @devices = []
         @services = {}
         @characteristics = {}
+        @included_services = {}
+        @descriptors = {}
         @connected_devices = Set.new
         @notifications = {}
         @characteristic_values = {}
+        @descriptor_values = {}
       end
 
-      def start_scan(filters: {}, timeout: 10) # rubocop:disable Lint/UnusedMethodArgument
+      def start_scan(filters: [], timeout: 10) # rubocop:disable Lint/UnusedMethodArgument
+        @devices.each { |device| yield(device) if block_given? }
         @devices.dup
       end
 
@@ -41,6 +45,10 @@ module BlueRuvia
         @characteristics[service_uuid] || []
       end
 
+      def discover_included_services(_device_address, service_uuid)
+        @included_services[service_uuid] || []
+      end
+
       def read_characteristic(_device_address, _service_uuid, char_uuid)
         @characteristic_values[char_uuid] || ''
       end
@@ -57,8 +65,24 @@ module BlueRuvia
         @notifications.delete(char_uuid)
       end
 
+      def discover_descriptors(_device_address, _service_uuid, char_uuid)
+        @descriptors[char_uuid] || []
+      end
+
+      def read_descriptor(_device_address, _service_uuid, _char_uuid, descriptor_uuid)
+        @descriptor_values[descriptor_uuid] || ''
+      end
+
+      def write_descriptor(_device_address, _service_uuid, _char_uuid, descriptor_uuid, data)
+        @descriptor_values[descriptor_uuid] = data
+      end
+
       def set_characteristic_value(char_uuid, value)
         @characteristic_values[char_uuid] = value
+      end
+
+      def set_descriptor_value(descriptor_uuid, value)
+        @descriptor_values[descriptor_uuid] = value
       end
 
       def simulate_notification(char_uuid, value)

@@ -54,8 +54,16 @@ module BlueRuvia
 
       # @param uuid [String, nil]
       # @return [Array<GATT::Service>]
-      def get_included_services(_uuid = nil)
-        []
+      def get_included_services(uuid = nil)
+        raise Errors::NotSupportedError, 'No adapter available' unless adapter
+
+        filter_included_services(uuid).map do |service|
+          self.class.new(
+            uuid: service[:uuid],
+            device: device,
+            primary: service.fetch(:primary, false)
+          )
+        end
       end
 
       private
@@ -70,6 +78,12 @@ module BlueRuvia
           service: self,
           properties: CharacteristicProperties.new(**(raw[:properties] || {}))
         )
+      end
+
+      def filter_included_services(uuid)
+        canonical = uuid ? UUID.canonical(uuid) : nil
+        adapter.discover_included_services(device.address, @uuid)
+               .select { |service| canonical.nil? || service[:uuid] == canonical }
       end
     end
   end

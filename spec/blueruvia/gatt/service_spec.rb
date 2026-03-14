@@ -38,8 +38,30 @@ RSpec.describe BlueRuvia::GATT::Service do
   end
 
   describe '#get_included_services' do
-    it 'returns empty array' do
-      expect(service.get_included_services).to eq([])
+    it 'raises NotSupportedError without adapter' do
+      expect { service.get_included_services }.to raise_error(BlueRuvia::Errors::NotSupportedError)
+    end
+  end
+
+  context 'with adapter' do
+    let(:adapter) { BlueRuvia::Adapters::Mock.new }
+    let(:device) do
+      BlueRuvia::Device.new(id: '1', name: 'Test', address: 'AA:BB:CC:DD:EE:FF', adapter: adapter)
+    end
+
+    before do
+      adapter.included_services['0000180d-0000-1000-8000-00805f9b34fb'] = [
+        { uuid: '0000180f-0000-1000-8000-00805f9b34fb', primary: true }
+      ]
+    end
+
+    describe '#get_included_services' do
+      it 'returns included services from the adapter' do
+        services = service.get_included_services
+
+        expect(services.size).to eq(1)
+        expect(services.first.uuid).to eq('0000180f-0000-1000-8000-00805f9b34fb')
+      end
     end
   end
 end

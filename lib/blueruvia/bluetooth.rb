@@ -3,6 +3,8 @@
 module BlueRuvia
   class Bluetooth
     class << self
+      include Events::Emitter
+
       # @param filters [Array<Hash>, nil]
       # @param optional_services [Array<String>]
       # @param accept_all_devices [Boolean]
@@ -14,35 +16,35 @@ module BlueRuvia
           optional_services: optional_services,
           accept_all_devices: accept_all_devices
         )
-
-        @scanning = true
+        start_scanning!
         discovered = adapter.start_scan(
-          filters: build_scan_filters(options),
+          filters: options.filters || [],
           timeout: BlueRuvia.configuration.scan_timeout
-        )
-        @scanning = false
+        ) do |device_info|
+          emit_device_found(device_info)
+        end
 
-        device_info = select_device(discovered, options)
+        device_info = select_device(Array(discovered), options)
         raise Errors::TimeoutError, 'No device found matching the filters' unless device_info
 
         build_device(device_info)
+      ensure
+        stop_scanning!
       end
 
       # @return [Array<Device>]
-      def devices
-        @devices ||= []
-      end
+      def devices = (@devices ||= [])
 
       # @return [Boolean]
-      def scanning?
-        @scanning || false
-      end
+      def scanning? = @scanning || false
 
       # @return [void]
       def reset!
         @adapter = nil
         @devices = nil
         @scanning = false
+        remove_instance_variable(:@event_listeners) if instance_variable_defined?(:@event_listeners)
+        remove_instance_variable(:@listeners_mutex) if instance_variable_defined?(:@listeners_mutex)
       end
 
       private
@@ -65,27 +67,66 @@ module BlueRuvia
         end
       end
 
-      def build_scan_filters(options)
-        return {} if options.accept_all_devices
+      def start_scanning!
+        @scanning = true
+        emit(:scan_started)
+      end
 
-        filter = options.filters&.first || {}
-        { services: filter[:services] }.compact
+      def stop_scanning!
+        return unless @scanning
+
+        adapter&.stop_scan
+        @scanning = false
+        emit(:scan_stopped)
+      rescue Errors::BlueRuviaError
+        @scanning = false
+        emit(:scan_stopped)
+      end
+
+      def emit_device_found(device_info)
+        emit(:device_found, build_device(device_info))
       end
 
       def select_device(discovered, options)
-        discovered.find { |d| options.matches?(d) }
+        matches = discovered.select { |device_info| options.matches?(device_info) }
+        matches.empty? ? nil : select_with_strategy(matches)
       end
 
       def build_device(info)
-        device = Device.new(
-          id: info[:address],
-          name: info[:name],
-          address: info[:address],
-          adapter: adapter
-        )
+        existing_device = devices.find { |device| device.address == info[:address] }
+        return update_device(existing_device, info) if existing_device
+
+        device = Device.new(id: info[:address], name: info[:name], address: info[:address], adapter: adapter)
         devices << device
+        update_device(device, info)
+      end
+
+      def update_device(device, info)
+        device.send(
+          :update_advertisement_data!,
+          name: info[:name],
+          rssi: info[:rssi],
+          manufacturer_data: info[:manufacturer_data]
+        )
         device
       end
+
+      def select_with_strategy(matches)
+        strategy = BlueRuvia.configuration.device_selector
+
+        case strategy
+        when :first
+          matches.first
+        when :strongest
+          matches.max_by { |device_info| device_info.fetch(:rssi, -Float::INFINITY) }
+        when Proc
+          strategy.call(matches)
+        else
+          raise Errors::BlueRuviaError, "Unknown device selector: #{strategy.inspect}"
+        end
+      end
+
+      alias get_devices devices
     end
   end
 end

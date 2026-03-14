@@ -16,6 +16,10 @@ RSpec.describe BlueRuvia::Configuration do
       expect(config.connection_timeout).to eq(10)
     end
 
+    it 'sets device_selector to :first' do
+      expect(config.device_selector).to eq(:first)
+    end
+
     it 'sets log_level to :info' do
       expect(config.log_level).to eq(:info)
     end

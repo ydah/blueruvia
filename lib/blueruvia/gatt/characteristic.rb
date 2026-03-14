@@ -81,8 +81,15 @@ module BlueRuvia
 
       # @param uuid [String, nil]
       # @return [Array<GATT::Descriptor>]
-      def get_descriptors(_uuid = nil)
-        []
+      def get_descriptors(uuid = nil)
+        raise Errors::NotSupportedError, 'No adapter available' unless adapter
+
+        canonical = uuid ? UUID.canonical(uuid) : nil
+        raw_descriptors = adapter.discover_descriptors(device.address, service.uuid, @uuid)
+
+        raw_descriptors
+          .select { |descriptor| canonical.nil? || descriptor[:uuid] == canonical }
+          .map { |descriptor| Descriptor.new(uuid: descriptor[:uuid], characteristic: self) }
       end
 
       private

@@ -3,10 +3,11 @@
 module BlueRuvia
   module Adapters
     class Base
-      # @param filters [Hash] scan filters
+      # @param filters [Array<Hash>] scan filters
       # @param timeout [Integer] scan timeout in seconds
+      # @yieldparam device_info [Hash] discovered device information
       # @return [Array<Hash>] discovered devices
-      def start_scan(filters: {}, timeout: 10)
+      def start_scan(filters: [], timeout: 10)
         raise NotImplementedError
       end
 
@@ -42,6 +43,13 @@ module BlueRuvia
 
       # @param device_address [String]
       # @param service_uuid [String]
+      # @return [Array<Hash>] included services
+      def discover_included_services(device_address, service_uuid)
+        raise NotImplementedError
+      end
+
+      # @param device_address [String]
+      # @param service_uuid [String]
       # @param char_uuid [String]
       # @return [String] binary value
       def read_characteristic(device_address, service_uuid, char_uuid)
@@ -72,6 +80,33 @@ module BlueRuvia
       # @param char_uuid [String]
       # @return [void]
       def unsubscribe_characteristic(device_address, service_uuid, char_uuid)
+        raise NotImplementedError
+      end
+
+      # @param device_address [String]
+      # @param service_uuid [String]
+      # @param char_uuid [String]
+      # @return [Array<Hash>] descriptors
+      def discover_descriptors(device_address, service_uuid, char_uuid)
+        raise NotImplementedError
+      end
+
+      # @param device_address [String]
+      # @param service_uuid [String]
+      # @param char_uuid [String]
+      # @param descriptor_uuid [String]
+      # @return [String] binary value
+      def read_descriptor(device_address, service_uuid, char_uuid, descriptor_uuid)
+        raise NotImplementedError
+      end
+
+      # @param device_address [String]
+      # @param service_uuid [String]
+      # @param char_uuid [String]
+      # @param descriptor_uuid [String]
+      # @param data [String]
+      # @return [void]
+      def write_descriptor(device_address, service_uuid, char_uuid, descriptor_uuid, data)
         raise NotImplementedError
       end
     end

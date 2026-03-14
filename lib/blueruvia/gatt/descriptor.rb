@@ -27,6 +27,7 @@ module BlueRuvia
         raise Errors::NotSupportedError, 'No adapter available' unless adapter
 
         adapter.write_descriptor(device.address, service_uuid, char_uuid, @uuid, data)
+        @value = data
       end
 
       private

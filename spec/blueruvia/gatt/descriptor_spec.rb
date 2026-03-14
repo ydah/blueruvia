@@ -39,4 +39,27 @@ RSpec.describe BlueRuvia::GATT::Descriptor do
       expect { descriptor.write_value('data') }.to raise_error(BlueRuvia::Errors::NotSupportedError)
     end
   end
+
+  context 'with adapter' do
+    let(:adapter) { BlueRuvia::Adapters::Mock.new }
+    let(:device) do
+      BlueRuvia::Device.new(id: '1', name: 'Test', address: 'AA:BB:CC:DD:EE:FF', adapter: adapter)
+    end
+
+    describe '#read_value' do
+      it 'reads descriptor values from the adapter' do
+        adapter.set_descriptor_value('00002902-0000-1000-8000-00805f9b34fb', 'value')
+
+        expect(descriptor.read_value).to eq('value')
+      end
+    end
+
+    describe '#write_value' do
+      it 'writes descriptor values via the adapter' do
+        descriptor.write_value('updated')
+
+        expect(descriptor.value).to eq('updated')
+      end
+    end
+  end
 end

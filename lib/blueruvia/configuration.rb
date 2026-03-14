@@ -4,12 +4,13 @@ require 'logger'
 
 module BlueRuvia
   class Configuration
-    attr_accessor :adapter, :scan_timeout, :connection_timeout, :log_level, :logger
+    attr_accessor :adapter, :scan_timeout, :connection_timeout, :device_selector, :log_level, :logger
 
     def initialize
       @adapter = :auto
       @scan_timeout = 10
       @connection_timeout = 10
+      @device_selector = :first
       @log_level = :info
       @logger = Logger.new($stdout)
     end

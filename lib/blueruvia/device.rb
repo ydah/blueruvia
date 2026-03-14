@@ -4,7 +4,7 @@ module BlueRuvia
   class Device
     include Events::Emitter
 
-    attr_reader :id, :name, :address
+    attr_reader :id, :name, :address, :rssi
 
     # @param id [String] device identifier
     # @param name [String, nil] device name
@@ -16,6 +16,8 @@ module BlueRuvia
       @address = address
       @adapter = adapter
       @connected = false
+      @rssi = nil
+      @manufacturer_data = {}
     end
 
     # @return [GATT::Server]
@@ -26,11 +28,6 @@ module BlueRuvia
     # @return [Boolean]
     def connected?
       @connected
-    end
-
-    # @return [Integer, nil]
-    def rssi
-      nil
     end
 
     # @return [String]
@@ -44,5 +41,20 @@ module BlueRuvia
 
     attr_reader :adapter
     attr_writer :connected
+
+    def mark_connected!
+      @connected = true
+    end
+
+    def mark_disconnected!
+      @connected = false
+    end
+
+    def update_advertisement_data!(name: nil, rssi: nil, manufacturer_data: nil)
+      @name = name unless name.nil?
+      @rssi = rssi unless rssi.nil?
+      @manufacturer_data = manufacturer_data unless manufacturer_data.nil?
+      self
+    end
   end
 end

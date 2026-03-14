@@ -64,12 +64,34 @@ RSpec.describe BlueRuvia::GATT::Characteristic do
   end
 
   describe '#get_descriptors' do
-    it 'returns empty array' do
-      expect(characteristic.get_descriptors).to eq([])
+    it 'raises NotSupportedError without adapter' do
+      expect { characteristic.get_descriptors }.to raise_error(BlueRuvia::Errors::NotSupportedError)
     end
   end
 
   it 'includes Events::Emitter' do
     expect(characteristic).to respond_to(:on, :off, :emit)
+  end
+
+  context 'with adapter' do
+    let(:adapter) { BlueRuvia::Adapters::Mock.new }
+    let(:device) do
+      BlueRuvia::Device.new(id: '1', name: 'Test', address: 'AA:BB:CC:DD:EE:FF', adapter: adapter)
+    end
+
+    before do
+      adapter.descriptors['00002a37-0000-1000-8000-00805f9b34fb'] = [
+        { uuid: '00002902-0000-1000-8000-00805f9b34fb' }
+      ]
+    end
+
+    describe '#get_descriptors' do
+      it 'returns descriptors from the adapter' do
+        descriptors = characteristic.get_descriptors
+
+        expect(descriptors.size).to eq(1)
+        expect(descriptors.first).to be_a(BlueRuvia::GATT::Descriptor)
+      end
+    end
   end
 end

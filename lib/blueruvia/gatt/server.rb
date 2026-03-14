@@ -16,7 +16,7 @@ module BlueRuvia
         raise Errors::NotSupportedError, 'No adapter available' unless adapter
 
         adapter.connect(device.address)
-        device.send(:connected=, true)
+        device.send(:mark_connected!)
         self
       end
 
@@ -26,7 +26,9 @@ module BlueRuvia
         raise Errors::NotSupportedError, 'No adapter available' unless adapter
 
         adapter.disconnect(device.address)
-        device.send(:connected=, false)
+        device.send(:mark_disconnected!)
+        device.emit(:gatt_server_disconnected, device)
+        device.emit(:disconnected, device)
       end
 
       # @return [Boolean]
