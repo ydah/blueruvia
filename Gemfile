@@ -9,8 +9,9 @@ gem 'irb'
 gem 'logger'
 gem 'rake', '~> 13.0'
 
-gem 'dbus', '~> 0.16' if RUBY_PLATFORM.include?('linux')
 gem 'ffi', '~> 1.15'
+# The gem package is ruby-dbus, but it is loaded via `require "dbus"`.
+gem 'ruby-dbus', '~> 0.16', require: 'dbus' if RUBY_PLATFORM.include?('linux')
 
 group :development, :test do
   gem 'rspec', '~> 3.12'

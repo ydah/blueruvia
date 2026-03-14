@@ -14,7 +14,7 @@ Install the gem and add the platform adapter dependency your runtime needs:
 
 ```bash
 bundle add blueruvia
-bundle add dbus     # Linux / BlueZ
+bundle add ruby-dbus --require dbus # Linux / BlueZ
 bundle add ffi      # macOS / CoreBluetooth
 ```
 
@@ -22,13 +22,13 @@ If bundler is not being used to manage dependencies, install the gem by executin
 
 ```bash
 gem install blueruvia
-gem install dbus     # Linux / BlueZ
+gem install ruby-dbus # Linux / BlueZ
 gem install ffi      # macOS / CoreBluetooth
 ```
 
 Platform-specific runtime dependencies:
 
-- Linux: `dbus`
+- Linux: `ruby-dbus` (loaded with `require 'dbus'`)
 - macOS: `ffi`, Xcode Command Line Tools / Swift toolchain
 
 ### System Requirements

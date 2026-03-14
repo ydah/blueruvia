@@ -26,6 +26,22 @@ RSpec.describe BlueRuvia::Adapters::BlueZ::DBusConnection do
     end
   end
 
+  describe '#bus' do
+    before do
+      connection.instance_variable_set(:@bus, nil)
+    end
+
+    it 'raises a helpful error when the ruby-dbus gem is unavailable' do
+      allow(Kernel).to receive(:require).with('dbus').and_raise(LoadError, 'cannot load such file -- dbus')
+
+      expect { connection.bus }
+        .to raise_error(
+          BlueRuvia::Errors::AdapterNotFoundError,
+          "ruby-dbus gem is required for BlueZ adapter. Add gem 'ruby-dbus', require: 'dbus' to your Gemfile."
+        )
+    end
+  end
+
   describe '#proxy' do
     it 'returns an interface proxy from the object' do
       expect(connection.proxy('/test', 'org.test.Interface')).to eq(interface_proxy)

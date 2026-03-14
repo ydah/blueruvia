@@ -20,7 +20,7 @@ module BlueRuvia
             ::DBus::SystemBus.instance
           rescue LoadError
             raise Errors::AdapterNotFoundError,
-                  'dbus gem is required for BlueZ adapter. Add it to your Gemfile.'
+                  "ruby-dbus gem is required for BlueZ adapter. Add gem 'ruby-dbus', require: 'dbus' to your Gemfile."
           rescue ::DBus::Error => e
             raise Errors::AdapterNotFoundError, "D-Bus is not available: #{e.message}"
           end
