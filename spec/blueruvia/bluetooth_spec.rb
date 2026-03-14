@@ -133,8 +133,27 @@ RSpec.describe BlueRuvia::Bluetooth do
   end
 
   describe '.get_devices' do
-    it 'returns the same cached devices as .devices' do
-      expect(described_class.get_devices).to eq(described_class.devices)
+    it 'returns only devices that have connected before' do
+      mock_adapter.devices = [{ address: 'AA:BB:CC:DD:EE:FF', name: 'Test', services: [] }]
+      device = described_class.request_device(accept_all_devices: true)
+
+      expect(described_class.get_devices).to eq([])
+
+      device.gatt.connect
+
+      expect(described_class.get_devices).to eq([device])
+    end
+
+    it 'does not duplicate remembered devices across reconnects' do
+      mock_adapter.devices = [{ address: 'AA:BB:CC:DD:EE:FF', name: 'Test', services: [] }]
+      device = described_class.request_device(accept_all_devices: true)
+
+      2.times do
+        device.gatt.connect
+        device.gatt.disconnect
+      end
+
+      expect(described_class.get_devices).to eq([device])
     end
   end
 

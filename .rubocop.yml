@@ -24,6 +24,9 @@ Layout/LineLength:
 RSpec/SpecFilePathFormat:
   CustomTransform:
     BlueRuvia: blueruvia
+    BlueZ: bluez
+    DBus: dbus
+    DBusConnection: dbus_connection
 
 RSpec/ExampleLength:
   Max: 15

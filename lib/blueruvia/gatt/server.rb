@@ -18,6 +18,7 @@ module BlueRuvia
         register_disconnection_handler(current_adapter)
         current_adapter.connect(device.address)
         device.send(:mark_connected!)
+        BlueRuvia::Bluetooth.send(:remember_device, device)
         self
       rescue StandardError
         current_adapter&.unregister_disconnection_callback(device.address)

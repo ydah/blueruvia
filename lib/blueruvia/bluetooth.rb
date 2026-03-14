@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 module BlueRuvia
-  class Bluetooth
+  class Bluetooth # rubocop:disable Metrics/ClassLength
     class << self
       include Events::Emitter
 
@@ -35,6 +35,9 @@ module BlueRuvia
       # @return [Array<Device>]
       def devices = (@devices ||= [])
 
+      # @return [Array<Device>]
+      def get_devices = known_devices # rubocop:disable Naming/AccessorMethodName
+
       # @return [Boolean]
       def scanning? = @scanning || false
 
@@ -43,6 +46,7 @@ module BlueRuvia
         @adapter&.close if @adapter.respond_to?(:close)
         @adapter = nil
         @devices = nil
+        @known_devices = nil
         @scanning = false
         remove_instance_variable(:@event_listeners) if instance_variable_defined?(:@event_listeners)
         remove_instance_variable(:@listeners_mutex) if instance_variable_defined?(:@listeners_mutex)
@@ -128,7 +132,15 @@ module BlueRuvia
         end
       end
 
-      alias get_devices devices
+      def remember_device(device)
+        known_device = known_devices.find { |existing| existing.address == device.address }
+        return known_device || device if known_device
+
+        known_devices << device
+        device
+      end
+
+      def known_devices = (@known_devices ||= [])
     end
   end
 end
