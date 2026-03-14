@@ -12,8 +12,8 @@ Gem::Specification.new do |spec|
   spec.description = 'BlueRuvia provides a Web Bluetooth API-inspired interface for interacting with ' \
                      'Bluetooth Low Energy (BLE) devices from Ruby. It supports GATT operations including ' \
                      'device scanning, connection management, service discovery, and characteristic ' \
-                     'read/write/notify via platform-native adapters (BlueZ on Linux, with CoreBluetooth ' \
-                     'scaffolding planned for macOS).'
+                     'read/write/notify via platform-native adapters (BlueZ on Linux and CoreBluetooth ' \
+                     'on macOS).'
   spec.homepage = 'https://github.com/ydah/blueruvia'
   spec.license = 'MIT'
   spec.required_ruby_version = '>= 3.2.0'

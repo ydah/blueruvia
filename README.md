@@ -15,7 +15,6 @@ Install the gem and add the platform adapter dependency your runtime needs:
 ```bash
 bundle add blueruvia
 bundle add dbus     # Linux / BlueZ
-# bundle add ffi    # macOS CoreBluetooth Phase 2 scaffold
 ```
 
 If bundler is not being used to manage dependencies, install the gem by executing:
@@ -23,19 +22,18 @@ If bundler is not being used to manage dependencies, install the gem by executin
 ```bash
 gem install blueruvia
 gem install dbus     # Linux / BlueZ
-# gem install ffi    # macOS CoreBluetooth Phase 2 scaffold
 ```
 
 Platform-specific runtime dependencies:
 
 - Linux: `dbus`
-- macOS: `ffi` for the future CoreBluetooth adapter scaffolding
+- macOS: Xcode Command Line Tools / Swift toolchain
 
 ### System Requirements
 
 - **Ruby** >= 3.2
 - **Linux**: BlueZ 5.50+ and D-Bus (`sudo apt-get install libdbus-1-dev`)
-- **macOS**: CoreBluetooth adapter scaffolding is present, but BLE operations still raise `NotSupportedError`
+- **macOS**: CoreBluetooth.framework and Xcode Command Line Tools
 
 ## Quick Start
 
@@ -165,7 +163,9 @@ end
 | Platform | Adapter | Status |
 |----------|---------|--------|
 | Linux | BlueZ (D-Bus) | ✅ Supported |
-| macOS | CoreBluetooth | ⚠️ Scaffolded, not yet functional |
+| macOS | CoreBluetooth | ✅ Supported |
+
+On macOS, `device.address` is `CBPeripheral.identifier.uuidString` because CoreBluetooth does not expose BLE MAC addresses.
 
 ## Development
 

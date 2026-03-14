@@ -7,7 +7,7 @@ on:
     branches: [main]
 
 jobs:
-  test:
+  test-linux:
     runs-on: ubuntu-latest
     strategy:
       matrix:
@@ -26,3 +26,24 @@ jobs:
         run: bundle exec rubocop
       - name: Run tests
         run: bundle exec rspec
+
+  test-macos:
+    runs-on: macos-latest
+
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up Ruby
+        uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '3.4'
+          bundler-cache: true
+      - name: Run RuboCop
+        run: bundle exec rubocop
+      - name: Run tests
+        run: bundle exec rspec
+      - name: Typecheck CoreBluetooth helper
+        run: |
+          mkdir -p /tmp/blueruvia-swift-module-cache
+          CLANG_MODULE_CACHE_PATH=/tmp/blueruvia-swift-module-cache \
+          SWIFT_MODULECACHE_PATH=/tmp/blueruvia-swift-module-cache \
+          swiftc -typecheck lib/blueruvia/adapters/core_bluetooth/helper.swift
