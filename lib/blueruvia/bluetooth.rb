@@ -33,6 +33,30 @@ module BlueRuvia
         stop_scanning!
       end
 
+      # @param filters [Array<Hash>]
+      # @param timeout [Integer]
+      # @return [Array<Device>]
+      def scan(filters: [], timeout: BlueRuvia.configuration.scan_timeout)
+        options = scan_options(filters)
+
+        start_scanning!
+        discovered = adapter.start_scan(
+          filters: options&.filters || [],
+          timeout: timeout
+        ) do |device_info|
+          emit_device_found(device_info) if scan_match?(device_info, options)
+        end
+
+        Array(discovered).filter_map { |device_info| build_device(device_info) if scan_match?(device_info, options) }
+      ensure
+        stop_scanning!
+      end
+
+      # @return [void]
+      def stop_scan
+        stop_scanning!
+      end
+
       # @return [Array<Device>]
       def devices = (@devices ||= [])
 
@@ -88,6 +112,16 @@ module BlueRuvia
       rescue Errors::BlueRuviaError
         @scanning = false
         emit(:scan_stopped)
+      end
+
+      def scan_options(filters)
+        return nil if filters.nil? || filters.empty?
+
+        RequestDeviceOptions.new(filters: filters)
+      end
+
+      def scan_match?(device_info, options)
+        options.nil? || options.matches?(device_info)
       end
 
       def emit_device_found(device_info)
@@ -155,6 +189,12 @@ module BlueRuvia
         return known_device || device if known_device
 
         known_devices << device
+        device
+      end
+
+      def forget_device(device)
+        known_devices.delete_if { |known_device| known_device.address == device.address }
+        devices.delete_if { |known_device| known_device.address == device.address }
         device
       end
 

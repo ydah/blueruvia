@@ -54,6 +54,12 @@ module BlueRuvia
       }
     end
 
+    # @return [self]
+    def forget!
+      BlueRuvia::Bluetooth.send(:forget_device, self)
+      self
+    end
+
     # @return [String]
     def to_s
       "#<BlueRuvia::Device name=#{@name.inspect} address=#{@address}>"

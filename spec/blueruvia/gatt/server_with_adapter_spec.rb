@@ -10,6 +10,25 @@ RSpec.describe BlueRuvia::GATT::Server do
       server.connect
       expect(device).to be_connected
     end
+
+    it 'disconnects automatically after a block' do
+      block_state = []
+
+      result = server.connect do |gatt|
+        block_state = [gatt, device.connected?]
+        :block_result
+      end
+
+      expect([result, block_state, device.connected?]).to eq([:block_result, [server, true], false])
+    end
+
+    it 'disconnects automatically when the block raises' do
+      expect do
+        server.connect { raise 'boom' }
+      end.to raise_error(RuntimeError, 'boom')
+
+      expect(device).not_to be_connected
+    end
   end
 
   describe '#disconnect' do

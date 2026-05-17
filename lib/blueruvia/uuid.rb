@@ -32,19 +32,18 @@ module BlueRuvia
     REVERSE_MAP = ALL_UUIDS.invert.freeze
 
     class << self
-      # @param name_or_short [String] a service/characteristic name or 16-bit hex string
+      # @param name_or_short [String, Symbol, Integer] a service/characteristic name or assigned number
       # @return [String] the canonical 128-bit UUID
       def canonical(name_or_short)
-        short_code = ALL_UUIDS[name_or_short]
-        if short_code
-          format_uuid(short_code)
-        elsif name_or_short.match?(/\A[0-9a-fA-F]{4}\z/)
-          format_uuid(name_or_short.to_i(16))
-        elsif name_or_short.match?(/\A[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\z/)
-          name_or_short.downcase
-        else
-          raise Errors::NotFoundError, "Unknown UUID name or format: #{name_or_short}"
-        end
+        return format_uuid(name_or_short) if name_or_short.is_a?(Integer)
+
+        value = name_or_short.to_s
+        short_code = ALL_UUIDS[value]
+        return format_uuid(short_code) if short_code
+        return format_uuid(assigned_number(value)) if assigned_number?(value)
+        return value.downcase if full_uuid?(value)
+
+        raise Errors::NotFoundError, "Unknown UUID name or format: #{name_or_short}"
       end
 
       # @param uuid [String] a 128-bit UUID string
@@ -54,9 +53,30 @@ module BlueRuvia
         REVERSE_MAP[short]
       end
 
+      alias name service_name
+      alias assigned_name service_name
+
       private
 
+      def assigned_number?(value)
+        value.match?(/\A0x[0-9a-fA-F]{1,8}\z/) ||
+          value.match?(/\A[0-9a-fA-F]{4}\z/) ||
+          value.match?(/\A[0-9a-fA-F]{8}\z/)
+      end
+
+      def assigned_number(value)
+        value.delete_prefix('0x').to_i(16)
+      end
+
+      def full_uuid?(value)
+        value.match?(/\A[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\z/)
+      end
+
       def format_uuid(short_code)
+        unless short_code.between?(0, 0xffffffff)
+          raise Errors::NotFoundError, "Unknown UUID assigned number: #{short_code}"
+        end
+
         format('%08x-0000-1000-8000-00805f9b34fb', short_code)
       end
     end

@@ -13,16 +13,14 @@ module BlueRuvia
       # @return [self]
       # @raise [Errors::NotSupportedError] if no adapter is available
       def connect
-        current_adapter = adapter_or_raise
+        perform_connect
+        return self unless block_given?
 
-        register_disconnection_handler(current_adapter)
-        current_adapter.connect(device.address)
-        device.send(:mark_connected!)
-        BlueRuvia::Bluetooth.send(:remember_device, device)
-        self
-      rescue StandardError
-        current_adapter&.unregister_disconnection_callback(device.address)
-        raise
+        begin
+          yield(self)
+        ensure
+          disconnect if connected?
+        end
       end
 
       # @return [void]
@@ -79,6 +77,19 @@ module BlueRuvia
 
       def ensure_connected!
         raise Errors::InvalidStateError, 'Device is not connected' unless connected?
+      end
+
+      def perform_connect
+        current_adapter = adapter_or_raise
+
+        register_disconnection_handler(current_adapter)
+        current_adapter.connect(device.address)
+        device.send(:mark_connected!)
+        BlueRuvia::Bluetooth.send(:remember_device, device)
+        self
+      rescue StandardError
+        current_adapter&.unregister_disconnection_callback(device.address)
+        raise
       end
 
       def filter_and_build_services(uuid)

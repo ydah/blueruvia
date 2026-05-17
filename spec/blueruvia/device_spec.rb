@@ -90,6 +90,12 @@ RSpec.describe BlueRuvia::Device do
     end
   end
 
+  describe '#forget!' do
+    it 'returns self' do
+      expect(device.forget!).to eq(device)
+    end
+  end
+
   describe '#to_s' do
     it 'includes name and address' do
       expect(device.to_s).to include('TestDevice')

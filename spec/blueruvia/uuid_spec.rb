@@ -14,6 +14,22 @@ RSpec.describe BlueRuvia::UUID do
       expect(described_class.canonical('180d')).to eq('0000180d-0000-1000-8000-00805f9b34fb')
     end
 
+    it 'resolves an integer assigned number to full UUID' do
+      expect(described_class.canonical(0x180d)).to eq('0000180d-0000-1000-8000-00805f9b34fb')
+    end
+
+    it 'resolves a 0x-prefixed assigned number to full UUID' do
+      expect(described_class.canonical('0x180d')).to eq('0000180d-0000-1000-8000-00805f9b34fb')
+    end
+
+    it 'resolves a 32-bit hex string to full UUID' do
+      expect(described_class.canonical('12345678')).to eq('12345678-0000-1000-8000-00805f9b34fb')
+    end
+
+    it 'resolves symbol names' do
+      expect(described_class.canonical(:heart_rate)).to eq('0000180d-0000-1000-8000-00805f9b34fb')
+    end
+
     it 'passes through a full 128-bit UUID' do
       uuid = '12345678-1234-1234-1234-123456789abc'
       expect(described_class.canonical(uuid)).to eq(uuid)
@@ -26,6 +42,11 @@ RSpec.describe BlueRuvia::UUID do
 
     it 'raises NotFoundError for unknown names' do
       expect { described_class.canonical('unknown_service') }
+        .to raise_error(BlueRuvia::Errors::NotFoundError)
+    end
+
+    it 'raises NotFoundError for out-of-range assigned numbers' do
+      expect { described_class.canonical(0x1_0000_0000) }
         .to raise_error(BlueRuvia::Errors::NotFoundError)
     end
 
@@ -73,6 +94,12 @@ RSpec.describe BlueRuvia::UUID do
 
     it 'returns nil for an unknown UUID' do
       expect(described_class.service_name('0000ffff-0000-1000-8000-00805f9b34fb')).to be_nil
+    end
+
+    it 'is aliased as name and assigned_name' do
+      uuid = '0000180d-0000-1000-8000-00805f9b34fb'
+
+      expect([described_class.name(uuid), described_class.assigned_name(uuid)]).to eq(%w[heart_rate heart_rate])
     end
   end
 end

@@ -170,6 +170,62 @@ RSpec.describe BlueRuvia::Bluetooth do
     end
   end
 
+  describe '.scan' do
+    before do
+      mock_adapter.devices = [
+        {
+          address: 'AA:BB:CC:DD:EE:01',
+          name: 'Heart',
+          services: ['0000180d-0000-1000-8000-00805f9b34fb']
+        },
+        {
+          address: 'AA:BB:CC:DD:EE:02',
+          name: 'Battery',
+          services: ['0000180f-0000-1000-8000-00805f9b34fb']
+        }
+      ]
+    end
+
+    it 'returns all discovered devices without applying a selector' do
+      devices = described_class.scan
+
+      expect(devices.map(&:address)).to eq(%w[AA:BB:CC:DD:EE:01 AA:BB:CC:DD:EE:02])
+    end
+
+    it 'filters returned devices when filters are provided' do
+      devices = described_class.scan(filters: [{ services: ['heart_rate'] }])
+
+      expect(devices.map(&:name)).to eq(['Heart'])
+    end
+
+    it 'emits scan lifecycle and matching device discovery events' do
+      events = []
+      described_class.on(:scan_started) { events << :scan_started }
+      described_class.on(:device_found) { |device| events << [:device_found, device.address] }
+      described_class.on(:scan_stopped) { events << :scan_stopped }
+
+      described_class.scan(filters: [{ name: 'Battery' }])
+
+      expect(events).to eq([
+                             :scan_started,
+                             [:device_found, 'AA:BB:CC:DD:EE:02'],
+                             :scan_stopped
+                           ])
+    end
+  end
+
+  describe '.stop_scan' do
+    it 'stops an active adapter scan' do
+      allow(mock_adapter).to receive(:stop_scan)
+      described_class.send(:start_scanning!)
+
+      described_class.stop_scan
+
+      expect(mock_adapter).to have_received(:stop_scan)
+      expect(described_class).not_to be_scanning
+    end
+  end
+
   describe '.devices' do
     it 'returns an empty array initially' do
       expect(described_class.devices).to eq([])
@@ -205,6 +261,17 @@ RSpec.describe BlueRuvia::Bluetooth do
       end
 
       expect(described_class.get_devices).to eq([device])
+    end
+
+    it 'excludes devices after they are forgotten' do
+      mock_adapter.devices = [{ address: 'AA:BB:CC:DD:EE:FF', name: 'Test', services: [] }]
+      device = described_class.request_device(accept_all_devices: true)
+      device.gatt.connect
+
+      device.forget!
+
+      expect(described_class.get_devices).to eq([])
+      expect(described_class.devices).to eq([])
     end
   end
 
