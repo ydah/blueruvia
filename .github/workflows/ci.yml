@@ -26,8 +26,10 @@ jobs:
         run: bundle exec rubocop
       - name: Run tests
         run: bundle exec rspec
-      - name: Build gem
-        run: bundle exec rake build
+      - name: Check examples syntax
+        run: bundle exec rake examples:syntax
+      - name: Verify packaged gem
+        run: bundle exec rake package:verify
 
   test-macos:
     runs-on: macos-latest
@@ -43,6 +45,8 @@ jobs:
         run: bundle exec rubocop
       - name: Run tests
         run: bundle exec rspec
+      - name: Check examples syntax
+        run: bundle exec rake examples:syntax
       - name: Typecheck CoreBluetooth helper
         run: |
           mkdir -p /tmp/blueruvia-swift-module-cache
