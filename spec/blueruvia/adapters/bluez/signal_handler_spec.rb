@@ -12,6 +12,7 @@ RSpec.describe BlueRuvia::Adapters::BlueZ::SignalHandler do
   before do
     handler.instance_variable_set(:@thread_pool, thread_pool)
     allow(thread_pool).to receive(:post).and_yield
+    allow(thread_pool).to receive(:shutdown)
     allow(dbus_connection).to receive(:add_match_rule).and_return('rule')
     allow(dbus_connection).to receive(:remove_match_rule)
   end
@@ -52,6 +53,17 @@ RSpec.describe BlueRuvia::Adapters::BlueZ::SignalHandler do
       handler.unsubscribe_all
 
       expect(dbus_connection).to have_received(:remove_match_rule).twice
+    end
+  end
+
+  describe '#close' do
+    it 'removes subscriptions and shuts down the thread pool' do
+      handler.subscribe('/test', 'org.test.Interface', 'Changed') { |_args| nil }
+
+      handler.close
+
+      expect(dbus_connection).to have_received(:remove_match_rule).with('rule')
+      expect(thread_pool).to have_received(:shutdown)
     end
   end
 end

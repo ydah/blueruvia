@@ -12,6 +12,7 @@ module BlueRuvia
 
       OBJECT_MANAGER_INTERFACE = 'org.freedesktop.DBus.ObjectManager'
       PROPERTIES_INTERFACE = 'org.freedesktop.DBus.Properties'
+      ADAPTER_INTERFACE = 'org.bluez.Adapter1'
       ADAPTER_PATH = '/org/bluez/hci0'
       DEVICE_INTERFACE = 'org.bluez.Device1'
       SERVICE_INTERFACE = 'org.bluez.GattService1'
@@ -23,12 +24,14 @@ module BlueRuvia
         dbus_connection: DBusConnection.new,
         object_manager: nil,
         signal_handler: nil,
+        bluez_adapter: BlueRuvia.configuration.bluez_adapter,
         poll_interval: POLL_INTERVAL
       )
         super()
         @dbus_connection = dbus_connection
         @object_manager = object_manager || ObjectManager.new(@dbus_connection)
         @signal_handler = signal_handler || SignalHandler.new(@dbus_connection)
+        @bluez_adapter = bluez_adapter
         @poll_interval = poll_interval
         @scanning = false
         @notification_subscriptions = {}
@@ -43,10 +46,11 @@ module BlueRuvia
       end
 
       def start_scan(filters: [], timeout: 10, &)
-        adapter_proxy = @dbus_connection.adapter_proxy(ADAPTER_PATH)
+        adapter_proxy = @dbus_connection.adapter_proxy(adapter_path)
         discovered = Concurrent::Array.new
         discovery_subscription = subscribe_device_discovery(discovered, &)
         apply_discovery_filter(adapter_proxy, filters)
+        collect_cached_devices(discovered, filters, &)
         adapter_proxy.StartDiscovery
         @scanning = true
         process_scan_events(timeout)
@@ -61,10 +65,11 @@ module BlueRuvia
       def stop_scan
         return unless @scanning
 
-        adapter_proxy = @dbus_connection.adapter_proxy(ADAPTER_PATH)
+        adapter_proxy = @dbus_connection.adapter_proxy(adapter_path)
         adapter_proxy.StopDiscovery
         @scanning = false
-      rescue ::DBus::Error
+      rescue ::DBus::Error => e
+        logger.debug("Failed to stop BlueZ discovery: #{e.message}")
         @scanning = false
       end
 
@@ -72,6 +77,7 @@ module BlueRuvia
         subscribe_device_properties(device_address)
         device_proxy = device_proxy_for(device_address)
         device_proxy.Connect
+        wait_for_services_resolved(device_address)
         update_device_state(device_address, connected: true)
       rescue ::DBus::Error => e
         raise Errors::ConnectionError, "Failed to connect: #{e.message}"
@@ -80,6 +86,7 @@ module BlueRuvia
       def disconnect(device_address)
         device_proxy = device_proxy_for(device_address)
         device_proxy.Disconnect
+        wait_for_device_property(device_address, 'Connected', false)
         unsubscribe_device_properties(device_address)
         update_device_state(device_address, connected: false)
       rescue ::DBus::Error => e
@@ -149,20 +156,27 @@ module BlueRuvia
           @signal_handler.subscribe(characteristic_path, PROPERTIES_INTERFACE, 'PropertiesChanged') do |args|
             handle_value_changed(args, &callback)
           end
-        @notification_subscriptions[notification_key(device_address, service_uuid, char_uuid)] = subscription_id
+        key = notification_key(device_address, service_uuid, char_uuid)
+        @notification_subscriptions[key] = subscription_id
         char_proxy = @dbus_connection.proxy(characteristic_path, CHARACTERISTIC_INTERFACE)
         char_proxy.StartNotify
       rescue ::DBus::Error => e
+        @notification_subscriptions.delete(key) if key
+        @signal_handler.unsubscribe(subscription_id) if subscription_id
         raise Errors::NetworkError, "Failed to subscribe: #{e.message}"
       end
 
       def unsubscribe_characteristic(device_address, service_uuid, char_uuid)
+        error = nil
+        key = notification_key(device_address, service_uuid, char_uuid)
         char_proxy = find_characteristic_proxy(device_address, service_uuid, char_uuid)
         char_proxy.StopNotify
-        subscription_id = @notification_subscriptions.delete(notification_key(device_address, service_uuid, char_uuid))
-        @signal_handler.unsubscribe(subscription_id) if subscription_id
       rescue ::DBus::Error => e
-        raise Errors::NetworkError, "Failed to unsubscribe: #{e.message}"
+        error = e
+      ensure
+        subscription_id = @notification_subscriptions.delete(key)
+        @signal_handler.unsubscribe(subscription_id) if subscription_id
+        raise Errors::NetworkError, "Failed to unsubscribe: #{error.message}" if error
       end
 
       def discover_descriptors(device_address, service_uuid, char_uuid)
@@ -188,7 +202,40 @@ module BlueRuvia
         raise Errors::NetworkError, "Failed to write descriptor: #{e.message}"
       end
 
+      def close
+        stop_scan
+        @signal_handler.close if @signal_handler.respond_to?(:close)
+        @notification_subscriptions.clear
+        @device_property_subscriptions.clear
+        @disconnection_callbacks.clear
+        @device_states.clear
+      end
+
       private
+
+      def logger
+        BlueRuvia.configuration.logger
+      end
+
+      def adapter_path
+        @adapter_path ||= resolve_adapter_path
+      end
+
+      def resolve_adapter_path
+        return auto_adapter_path if @bluez_adapter.nil? || @bluez_adapter.to_s == 'auto'
+        return @bluez_adapter if @bluez_adapter.to_s.start_with?('/org/bluez/')
+
+        "/org/bluez/#{@bluez_adapter}"
+      end
+
+      def auto_adapter_path
+        adapters = @object_manager.find_objects_by_interface(ADAPTER_INTERFACE)
+        path, = adapters.find { |_, interfaces| interfaces.dig(ADAPTER_INTERFACE, 'Powered') }
+        path ||= adapters.keys.first
+        raise Errors::AdapterNotFoundError, 'No powered BlueZ adapter was found' unless path
+
+        path
+      end
 
       def apply_discovery_filter(adapter_proxy, filters)
         discovery_filter = { 'Transport' => 'le' }
@@ -203,8 +250,28 @@ module BlueRuvia
           next unless interfaces.key?(DEVICE_INTERFACE)
 
           device_info = build_device_info(interfaces[DEVICE_INTERFACE])
-          discovered << device_info
+          record_discovered_device(discovered, device_info)
           yield(device_info) if block_given?
+        end
+      end
+
+      def collect_cached_devices(discovered, filters)
+        devices = @object_manager.find_objects_by_interface(DEVICE_INTERFACE)
+        devices.each_value do |interfaces|
+          device_info = build_device_info(interfaces[DEVICE_INTERFACE])
+          next unless filters.empty? || RequestDeviceOptions.new(filters: filters).matches?(device_info)
+
+          record_discovered_device(discovered, device_info)
+          yield(device_info) if block_given?
+        end
+      end
+
+      def record_discovered_device(discovered, device_info)
+        existing_index = discovered.index { |existing| existing[:address] == device_info[:address] }
+        if existing_index
+          discovered[existing_index] = discovered[existing_index].merge(device_info.compact)
+        else
+          discovered << device_info
         end
       end
 
@@ -216,7 +283,7 @@ module BlueRuvia
       end
 
       def device_path_for(address)
-        "#{ADAPTER_PATH}/dev_#{address.tr(':', '_')}"
+        "#{adapter_path}/dev_#{address.tr(':', '_')}"
       end
 
       def device_proxy_for(address)
@@ -293,7 +360,7 @@ module BlueRuvia
           sleep(@poll_interval)
         end
 
-        stop_task.wait
+        stop_task.cancel
       end
 
       def build_service_hash(props)
@@ -344,6 +411,9 @@ module BlueRuvia
 
       def handle_device_properties_changed(device_address, args)
         _interface, changed, = args
+        if changed.key?('ServicesResolved')
+          update_device_state(device_address, services_resolved: changed['ServicesResolved'])
+        end
         return unless changed.key?('Connected')
 
         connected = changed['Connected']
@@ -358,6 +428,33 @@ module BlueRuvia
         previous = @device_states[device_address][:connected]
         @device_states[device_address][:connected] = connected
         previous
+      end
+
+      def wait_for_services_resolved(device_address)
+        wait_for_device_property(device_address, 'ServicesResolved', true)
+      rescue Errors::TimeoutError => e
+        raise Errors::ConnectionError, e.message
+      end
+
+      def wait_for_device_property(device_address, property_name, expected_value)
+        timeout = BlueRuvia.configuration.connection_timeout
+        deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + timeout
+
+        until Process.clock_gettime(Process::CLOCK_MONOTONIC) >= deadline
+          value = device_property(device_address, property_name)
+          return if value == expected_value
+          return if property_name == 'Connected' && expected_value == false && value.nil?
+
+          @dbus_connection.process
+          sleep(@poll_interval)
+        end
+
+        raise Errors::TimeoutError, "Timed out waiting for #{property_name} to become #{expected_value.inspect}"
+      end
+
+      def device_property(device_address, property_name)
+        device_objects = @object_manager.find_device_objects(adapter_path, device_address)
+        device_objects.dig(device_path_for(device_address), DEVICE_INTERFACE, property_name)
       end
 
       def normalize_manufacturer_data(manufacturer_data)

@@ -46,6 +46,12 @@ module BlueRuvia
           @subscriptions.each_key { |id| unsubscribe(id) }
         end
 
+        # @return [void]
+        def close
+          unsubscribe_all
+          @thread_pool.shutdown
+        end
+
         # @param object_path [String]
         # @param interface [String]
         # @param signal_name [String]

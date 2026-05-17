@@ -4,6 +4,12 @@
 
 require 'blueruvia/adapters/bluez'
 
+unless defined?(DBus::Error)
+  module DBus
+    class Error < StandardError; end
+  end
+end
+
 RSpec.describe BlueRuvia::Adapters::BlueZ do
   let(:dbus_connection) { instance_double(BlueRuvia::Adapters::BlueZ::DBusConnection) }
   let(:object_manager) { instance_double(BlueRuvia::Adapters::BlueZ::ObjectManager) }
@@ -67,6 +73,29 @@ RSpec.describe BlueRuvia::Adapters::BlueZ do
   end
 
   before do
+    allow(object_manager)
+      .to receive(:find_objects_by_interface)
+      .with(described_class::ADAPTER_INTERFACE)
+      .and_return(
+        '/org/bluez/hci0' => {
+          described_class::ADAPTER_INTERFACE => { 'Powered' => true }
+        }
+      )
+    allow(object_manager)
+      .to receive(:find_objects_by_interface)
+      .with(described_class::DEVICE_INTERFACE)
+      .and_return({})
+    allow(object_manager)
+      .to receive(:find_device_objects)
+      .with(described_class::ADAPTER_PATH, 'AA:BB')
+      .and_return(
+        '/org/bluez/hci0/dev_AA_BB' => {
+          described_class::DEVICE_INTERFACE => {
+            'Connected' => false,
+            'ServicesResolved' => true
+          }
+        }
+      )
     allow(dbus_connection).to receive(:adapter_proxy).with(described_class::ADAPTER_PATH).and_return(adapter_proxy)
     allow(dbus_connection).to receive(:proxy)
     allow(dbus_connection).to receive(:process)
@@ -122,6 +151,80 @@ RSpec.describe BlueRuvia::Adapters::BlueZ do
                               }
                             ])
     end
+
+    it 'includes cached BlueZ devices in scan results' do
+      allow(signal_handler).to receive(:subscribe).and_return('scan-subscription')
+      allow(object_manager)
+        .to receive(:find_objects_by_interface)
+        .with(described_class::DEVICE_INTERFACE)
+        .and_return(
+          '/org/bluez/hci0/dev_CC_DD' => {
+            described_class::DEVICE_INTERFACE => {
+              'Address' => 'CC:DD',
+              'Name' => 'Cached',
+              'RSSI' => -60,
+              'UUIDs' => ['0000180f-0000-1000-8000-00805f9b34fb']
+            }
+          }
+        )
+      allow(adapter).to receive(:process_scan_events) { adapter.stop_scan }
+
+      devices = adapter.start_scan(filters: [], timeout: 1)
+
+      expect(devices).to include(
+        address: 'CC:DD',
+        name: 'Cached',
+        rssi: -60,
+        services: ['0000180f-0000-1000-8000-00805f9b34fb'],
+        manufacturer_data: {}
+      )
+    end
+
+    it 'uses the configured BlueZ adapter path' do
+      hci1_adapter = described_class.new(
+        dbus_connection: dbus_connection,
+        object_manager: object_manager,
+        signal_handler: signal_handler,
+        bluez_adapter: 'hci1',
+        poll_interval: 0
+      )
+      allow(dbus_connection).to receive(:adapter_proxy).with('/org/bluez/hci1').and_return(adapter_proxy)
+      allow(signal_handler).to receive(:subscribe).and_return('scan-subscription')
+      allow(adapter_proxy).to receive(:StopDiscovery)
+      allow(hci1_adapter).to receive(:process_scan_events) { hci1_adapter.stop_scan }
+
+      hci1_adapter.start_scan(filters: [], timeout: 1)
+
+      expect(dbus_connection).to have_received(:adapter_proxy).with('/org/bluez/hci1').at_least(:once)
+    end
+
+    it 'auto-selects a powered BlueZ adapter' do
+      hci1_adapter = described_class.new(
+        dbus_connection: dbus_connection,
+        object_manager: object_manager,
+        signal_handler: signal_handler,
+        poll_interval: 0
+      )
+      allow(object_manager)
+        .to receive(:find_objects_by_interface)
+        .with(described_class::ADAPTER_INTERFACE)
+        .and_return(
+          '/org/bluez/hci0' => {
+            described_class::ADAPTER_INTERFACE => { 'Powered' => false }
+          },
+          '/org/bluez/hci1' => {
+            described_class::ADAPTER_INTERFACE => { 'Powered' => true }
+          }
+        )
+      allow(dbus_connection).to receive(:adapter_proxy).with('/org/bluez/hci1').and_return(adapter_proxy)
+      allow(signal_handler).to receive(:subscribe).and_return('scan-subscription')
+      allow(adapter_proxy).to receive(:StopDiscovery)
+      allow(hci1_adapter).to receive(:process_scan_events) { hci1_adapter.stop_scan }
+
+      hci1_adapter.start_scan(filters: [], timeout: 1)
+
+      expect(dbus_connection).to have_received(:adapter_proxy).with('/org/bluez/hci1').at_least(:once)
+    end
   end
 
   describe '#connect' do
@@ -139,6 +242,25 @@ RSpec.describe BlueRuvia::Adapters::BlueZ do
         described_class::PROPERTIES_INTERFACE,
         'PropertiesChanged'
       )
+    end
+
+    it 'raises ConnectionError when services are not resolved before timeout' do
+      BlueRuvia.configure { |config| config.connection_timeout = 0 }
+      allow(signal_handler).to receive(:subscribe).and_return('device-subscription')
+      allow(dbus_connection).to receive(:proxy)
+        .with('/org/bluez/hci0/dev_AA_BB', described_class::DEVICE_INTERFACE)
+        .and_return(device_proxy)
+      allow(object_manager)
+        .to receive(:find_device_objects)
+        .with(described_class::ADAPTER_PATH, 'AA:BB')
+        .and_return(
+          '/org/bluez/hci0/dev_AA_BB' => {
+            described_class::DEVICE_INTERFACE => { 'ServicesResolved' => false }
+          }
+        )
+
+      expect { adapter.connect('AA:BB') }
+        .to raise_error(BlueRuvia::Errors::ConnectionError, /ServicesResolved/)
     end
   end
 
@@ -258,6 +380,19 @@ RSpec.describe BlueRuvia::Adapters::BlueZ do
       expect(characteristic_proxy).to have_received(:StartNotify)
       expect(values).to eq([[7, 8].pack('C*')])
     end
+
+    it 'rolls back the local signal subscription when StartNotify fails' do
+      allow(signal_handler).to receive(:subscribe).and_return('notification-subscription')
+      failing_proxy = double('CharacteristicProxy', StartNotify: nil)
+      allow(failing_proxy).to receive(:StartNotify).and_raise(DBus::Error, 'boom')
+      allow(dbus_connection).to receive(:proxy)
+        .with('/org/bluez/hci0/dev_AA_BB/service0001/char0001', described_class::CHARACTERISTIC_INTERFACE)
+        .and_return(failing_proxy)
+
+      expect { adapter.subscribe_characteristic('AA:BB', 'heart_rate', 'heart_rate_measurement') { nil } }
+        .to raise_error(BlueRuvia::Errors::NetworkError, /Failed to subscribe/)
+      expect(signal_handler).to have_received(:unsubscribe).with('notification-subscription')
+    end
   end
 
   describe '#unsubscribe_characteristic' do
@@ -272,6 +407,20 @@ RSpec.describe BlueRuvia::Adapters::BlueZ do
       adapter.unsubscribe_characteristic('AA:BB', 'heart_rate', 'heart_rate_measurement')
 
       expect(characteristic_proxy).to have_received(:StopNotify)
+      expect(signal_handler).to have_received(:unsubscribe).with('notification-subscription')
+    end
+
+    it 'removes the local signal subscription when StopNotify fails' do
+      allow(signal_handler).to receive(:subscribe).and_return('notification-subscription')
+      failing_proxy = double('CharacteristicProxy', StartNotify: nil, StopNotify: nil)
+      allow(failing_proxy).to receive(:StopNotify).and_raise(DBus::Error, 'boom')
+      allow(dbus_connection).to receive(:proxy)
+        .with('/org/bluez/hci0/dev_AA_BB/service0001/char0001', described_class::CHARACTERISTIC_INTERFACE)
+        .and_return(failing_proxy)
+      adapter.subscribe_characteristic('AA:BB', 'heart_rate', 'heart_rate_measurement') { nil }
+
+      expect { adapter.unsubscribe_characteristic('AA:BB', 'heart_rate', 'heart_rate_measurement') }
+        .to raise_error(BlueRuvia::Errors::NetworkError, /Failed to unsubscribe/)
       expect(signal_handler).to have_received(:unsubscribe).with('notification-subscription')
     end
   end

@@ -8,6 +8,10 @@ RSpec.describe BlueRuvia::Configuration do
       expect(config.adapter).to eq(:auto)
     end
 
+    it 'sets bluez_adapter to :auto' do
+      expect(config.bluez_adapter).to eq(:auto)
+    end
+
     it 'sets scan_timeout to 10' do
       expect(config.scan_timeout).to eq(10)
     end
