@@ -262,6 +262,17 @@ RSpec.describe BlueRuvia::Adapters::BlueZ do
       expect { adapter.connect('AA:BB') }
         .to raise_error(BlueRuvia::Errors::ConnectionError, /ServicesResolved/)
     end
+
+    it 'maps permission errors to SecurityError' do
+      allow(signal_handler).to receive(:subscribe).and_return('device-subscription')
+      allow(device_proxy).to receive(:Connect).and_raise(DBus::Error, 'org.bluez.Error.NotPermitted')
+      allow(dbus_connection).to receive(:proxy)
+        .with('/org/bluez/hci0/dev_AA_BB', described_class::DEVICE_INTERFACE)
+        .and_return(device_proxy)
+
+      expect { adapter.connect('AA:BB') }
+        .to raise_error(BlueRuvia::Errors::SecurityError, /Failed to connect/)
+    end
   end
 
   describe '#disconnect' do
@@ -293,6 +304,8 @@ RSpec.describe BlueRuvia::Adapters::BlueZ do
       events = []
       adapter.register_disconnection_callback('AA:BB') { events << :disconnected }
       adapter.connect('AA:BB')
+      expect { subscription_block.call([described_class::DEVICE_INTERFACE, { 'ServicesResolved' => true }, []]) }
+        .not_to raise_error
       subscription_block.call([described_class::DEVICE_INTERFACE, { 'Connected' => false }, []])
 
       expect(events).to eq([:disconnected])
@@ -341,6 +354,16 @@ RSpec.describe BlueRuvia::Adapters::BlueZ do
         .and_return(characteristic_proxy)
 
       expect(adapter.read_characteristic('AA:BB', 'heart_rate', 'heart_rate_measurement')).to eq([1, 2, 3].pack('C*'))
+    end
+
+    it 'maps unsupported D-Bus errors to NotSupportedError' do
+      allow(characteristic_proxy).to receive(:ReadValue).and_raise(DBus::Error, 'org.bluez.Error.NotSupported')
+      allow(dbus_connection).to receive(:proxy)
+        .with('/org/bluez/hci0/dev_AA_BB/service0001/char0001', described_class::CHARACTERISTIC_INTERFACE)
+        .and_return(characteristic_proxy)
+
+      expect { adapter.read_characteristic('AA:BB', 'heart_rate', 'heart_rate_measurement') }
+        .to raise_error(BlueRuvia::Errors::NotSupportedError, /Failed to read characteristic/)
     end
   end
 

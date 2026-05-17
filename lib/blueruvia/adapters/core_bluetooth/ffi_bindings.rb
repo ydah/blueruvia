@@ -16,7 +16,6 @@ module BlueRuvia
         )
           raise Errors::NotSupportedError, 'CoreBluetooth adapter is only available on macOS' unless darwin?
 
-          ensure_ffi_loaded!
           unless File.file?(helper_script_path)
             raise Errors::AdapterNotFoundError, "CoreBluetooth helper not found: #{helper_script_path}"
           end
@@ -49,12 +48,6 @@ module BlueRuvia
 
         def darwin?
           /darwin/.match?(RUBY_PLATFORM)
-        end
-
-        def ensure_ffi_loaded!
-          require 'ffi'
-        rescue LoadError => e
-          raise Errors::AdapterNotFoundError, "ffi gem is required for CoreBluetooth support: #{e.message}"
         end
 
         def logger

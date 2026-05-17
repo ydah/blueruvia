@@ -13,8 +13,7 @@ RSpec.describe BlueRuvia::Adapters::CoreBluetooth::FFIBindings do
       File.write(helper_script, "print(\"ok\")\n")
 
       allow(described_class).to receive_messages(
-        darwin?: true,
-        ensure_ffi_loaded!: true
+        darwin?: true
       )
 
       runtime = described_class.load!(

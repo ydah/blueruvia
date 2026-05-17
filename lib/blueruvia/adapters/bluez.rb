@@ -19,6 +19,12 @@ module BlueRuvia
       CHARACTERISTIC_INTERFACE = 'org.bluez.GattCharacteristic1'
       DESCRIPTOR_INTERFACE = 'org.bluez.GattDescriptor1'
       POLL_INTERVAL = 0.1
+      DBUS_ERROR_CLASS_MAP = {
+        /NotFound|DoesNotExist/ => Errors::NotFoundError,
+        /NotPermitted|NotAuthorized|Authentication|PermissionDenied|AccessDenied/ => Errors::SecurityError,
+        /NotSupported/ => Errors::NotSupportedError,
+        /NotReady|InProgress|Already|InvalidArguments/ => Errors::InvalidStateError
+      }.freeze
 
       def initialize(
         dbus_connection: DBusConnection.new,
@@ -56,7 +62,7 @@ module BlueRuvia
         process_scan_events(timeout)
         filter_devices(discovered, filters)
       rescue ::DBus::Error => e
-        raise Errors::NetworkError, "D-Bus error during scan: #{e.message}"
+        raise map_dbus_error(e, context: 'D-Bus error during scan', fallback: Errors::NetworkError)
       ensure
         @signal_handler.unsubscribe(discovery_subscription) if discovery_subscription
         stop_scan
@@ -80,7 +86,7 @@ module BlueRuvia
         wait_for_services_resolved(device_address)
         update_device_state(device_address, connected: true)
       rescue ::DBus::Error => e
-        raise Errors::ConnectionError, "Failed to connect: #{e.message}"
+        raise map_dbus_error(e, context: 'Failed to connect', fallback: Errors::ConnectionError)
       end
 
       def disconnect(device_address)
@@ -90,7 +96,7 @@ module BlueRuvia
         unsubscribe_device_properties(device_address)
         update_device_state(device_address, connected: false)
       rescue ::DBus::Error => e
-        raise Errors::NetworkError, "Failed to disconnect: #{e.message}"
+        raise map_dbus_error(e, context: 'Failed to disconnect', fallback: Errors::NetworkError)
       end
 
       # @param device_address [String]
@@ -139,7 +145,7 @@ module BlueRuvia
         char_proxy = find_characteristic_proxy(device_address, service_uuid, char_uuid)
         char_proxy.ReadValue({}).first.pack('C*')
       rescue ::DBus::Error => e
-        raise Errors::NetworkError, "Failed to read characteristic: #{e.message}"
+        raise map_dbus_error(e, context: 'Failed to read characteristic', fallback: Errors::NetworkError)
       end
 
       def write_characteristic(device_address, service_uuid, char_uuid, data, with_response: true)
@@ -147,7 +153,7 @@ module BlueRuvia
         type = with_response ? 'request' : 'command'
         char_proxy.WriteValue(data.unpack('C*'), { 'type' => type })
       rescue ::DBus::Error => e
-        raise Errors::NetworkError, "Failed to write characteristic: #{e.message}"
+        raise map_dbus_error(e, context: 'Failed to write characteristic', fallback: Errors::NetworkError)
       end
 
       def subscribe_characteristic(device_address, service_uuid, char_uuid, &callback)
@@ -163,7 +169,7 @@ module BlueRuvia
       rescue ::DBus::Error => e
         @notification_subscriptions.delete(key) if key
         @signal_handler.unsubscribe(subscription_id) if subscription_id
-        raise Errors::NetworkError, "Failed to subscribe: #{e.message}"
+        raise map_dbus_error(e, context: 'Failed to subscribe', fallback: Errors::NetworkError)
       end
 
       def unsubscribe_characteristic(device_address, service_uuid, char_uuid)
@@ -176,7 +182,7 @@ module BlueRuvia
       ensure
         subscription_id = @notification_subscriptions.delete(key)
         @signal_handler.unsubscribe(subscription_id) if subscription_id
-        raise Errors::NetworkError, "Failed to unsubscribe: #{error.message}" if error
+        raise map_dbus_error(error, context: 'Failed to unsubscribe', fallback: Errors::NetworkError) if error
       end
 
       def discover_descriptors(device_address, service_uuid, char_uuid)
@@ -192,14 +198,14 @@ module BlueRuvia
         descriptor_proxy = find_descriptor_proxy(device_address, service_uuid, char_uuid, descriptor_uuid)
         descriptor_proxy.ReadValue({}).first.pack('C*')
       rescue ::DBus::Error => e
-        raise Errors::NetworkError, "Failed to read descriptor: #{e.message}"
+        raise map_dbus_error(e, context: 'Failed to read descriptor', fallback: Errors::NetworkError)
       end
 
       def write_descriptor(device_address, service_uuid, char_uuid, descriptor_uuid, data)
         descriptor_proxy = find_descriptor_proxy(device_address, service_uuid, char_uuid, descriptor_uuid)
         descriptor_proxy.WriteValue(data.unpack('C*'), {})
       rescue ::DBus::Error => e
-        raise Errors::NetworkError, "Failed to write descriptor: #{e.message}"
+        raise map_dbus_error(e, context: 'Failed to write descriptor', fallback: Errors::NetworkError)
       end
 
       def close
@@ -215,6 +221,27 @@ module BlueRuvia
 
       def logger
         BlueRuvia.configuration.logger
+      end
+
+      def map_dbus_error(error, context:, fallback:)
+        error_class = mapped_dbus_error_class(error) || fallback
+        error_class.new("#{context}: #{error.message}")
+      end
+
+      def mapped_dbus_error_class(error)
+        error_text = dbus_error_text(error)
+        DBUS_ERROR_CLASS_MAP.each do |pattern, error_class|
+          return error_class if error_text.match?(pattern)
+        end
+        nil
+      end
+
+      def dbus_error_text(error)
+        [
+          error.class.name,
+          (error.name if error.respond_to?(:name)),
+          error.message
+        ].compact.join(' ')
       end
 
       def adapter_path
@@ -423,10 +450,10 @@ module BlueRuvia
         @disconnection_callbacks[device_address]&.call
       end
 
-      def update_device_state(device_address, connected:)
+      def update_device_state(device_address, **values)
         @device_states[device_address] ||= {}
         previous = @device_states[device_address][:connected]
-        @device_states[device_address][:connected] = connected
+        @device_states[device_address].merge!(values)
         previous
       end
 
