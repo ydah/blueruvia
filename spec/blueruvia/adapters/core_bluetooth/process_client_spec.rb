@@ -85,6 +85,19 @@ RSpec.describe BlueRuvia::Adapters::CoreBluetooth::ProcessClient do
       expect(result_thread.value).to eq([])
       expect(events).to eq([{ 'address' => 'device-1' }])
     end
+
+    it 'sends a cancel request when the helper times out' do
+      expect { client.request('slow', {}, timeout: 0.01) }
+        .to raise_error(BlueRuvia::Errors::TimeoutError, /slow/)
+
+      request = JSON.parse(stdin_reader.first.gets)
+      cancel = JSON.parse(stdin_reader.first.gets)
+
+      expect(cancel).to include(
+        'action' => 'cancel',
+        'params' => { 'request_id' => request.fetch('id') }
+      )
+    end
   end
 end
 # rubocop:enable RSpec/ExampleLength, RSpec/MultipleMemoizedHelpers

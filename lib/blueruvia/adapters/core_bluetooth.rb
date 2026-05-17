@@ -170,16 +170,18 @@ module BlueRuvia
       # @param char_uuid [String]
       # @return [void]
       def subscribe_characteristic(device_address, service_uuid, char_uuid, &callback)
+        key = notification_key(device_address, service_uuid, char_uuid)
         listener_id = @delegate_proxy.subscribe_value_changed(device_address, service_uuid, char_uuid) do |payload|
           callback&.call(decode_data(payload.fetch('value')))
         end
-        @notification_listeners[notification_key(device_address, service_uuid, char_uuid)] = listener_id
+        @notification_listeners[key] = listener_id
         client.request(
           'subscribe_characteristic',
           characteristic_params(device_address, service_uuid, char_uuid),
           timeout: timeout_for_operations
         )
       rescue ProcessClient::CommandError => e
+        @notification_listeners.delete(key) if key
         @delegate_proxy.unsubscribe(listener_id) if listener_id
         raise map_command_error(e)
       end
@@ -189,15 +191,17 @@ module BlueRuvia
       # @param char_uuid [String]
       # @return [void]
       def unsubscribe_characteristic(device_address, service_uuid, char_uuid)
+        key = notification_key(device_address, service_uuid, char_uuid)
         client.request(
           'unsubscribe_characteristic',
           characteristic_params(device_address, service_uuid, char_uuid),
           timeout: timeout_for_operations
         )
-        listener_id = @notification_listeners.delete(notification_key(device_address, service_uuid, char_uuid))
-        @delegate_proxy.unsubscribe(listener_id) if listener_id
       rescue ProcessClient::CommandError => e
         raise map_command_error(e)
+      ensure
+        listener_id = @notification_listeners.delete(key)
+        @delegate_proxy.unsubscribe(listener_id) if listener_id
       end
 
       # @param device_address [String]
@@ -251,6 +255,10 @@ module BlueRuvia
 
       # @return [void]
       def close
+        @notification_listeners.each_value { |listener_id| @delegate_proxy.unsubscribe(listener_id) }
+        @disconnection_listeners.each_value { |listener_id| @delegate_proxy.unsubscribe(listener_id) }
+        @notification_listeners.clear
+        @disconnection_listeners.clear
         @client&.close
         @client = nil
       end

@@ -23,10 +23,13 @@ module BlueRuvia
 
           FileUtils.mkdir_p(cache_root)
 
-          {
+          runtime = {
             command: [swift_executable, helper_script_path],
             env: module_cache_environment(cache_root)
           }
+          logger.debug("CoreBluetooth helper command: #{runtime[:command].join(' ')}")
+          logger.debug("CoreBluetooth module cache: #{cache_root}")
+          runtime
         end
 
         def module_cache_environment(cache_root = default_cache_root)
@@ -52,6 +55,10 @@ module BlueRuvia
           require 'ffi'
         rescue LoadError => e
           raise Errors::AdapterNotFoundError, "ffi gem is required for CoreBluetooth support: #{e.message}"
+        end
+
+        def logger
+          BlueRuvia.configuration.logger
         end
       end
     end

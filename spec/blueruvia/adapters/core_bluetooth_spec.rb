@@ -130,6 +130,41 @@ RSpec.describe BlueRuvia::Adapters::CoreBluetooth do
         timeout: 10
       )
     end
+
+    it 'removes local listeners when helper subscription fails' do
+      values = []
+      allow(client).to receive(:request).and_raise(
+        described_class::ProcessClient::CommandError.new('network', 'subscribe failed')
+      )
+
+      expect do
+        adapter.subscribe_characteristic('device-1', 'heart_rate', 'heart_rate_measurement') do |value|
+          values << value
+        end
+      end.to raise_error(BlueRuvia::Errors::NetworkError, 'subscribe failed')
+
+      dispatch_value_changed(delegate_proxy)
+
+      expect(values).to be_empty
+    end
+
+    it 'removes local listeners when helper unsubscription fails' do
+      values = []
+      allow(client).to receive(:request).and_return('ok' => true)
+      adapter.subscribe_characteristic('device-1', 'heart_rate', 'heart_rate_measurement') do |value|
+        values << value
+      end
+      allow(client).to receive(:request).and_raise(
+        described_class::ProcessClient::CommandError.new('network', 'unsubscribe failed')
+      )
+
+      expect { adapter.unsubscribe_characteristic('device-1', 'heart_rate', 'heart_rate_measurement') }
+        .to raise_error(BlueRuvia::Errors::NetworkError, 'unsubscribe failed')
+
+      dispatch_value_changed(delegate_proxy)
+
+      expect(values).to be_empty
+    end
   end
 
   describe '#connect' do
@@ -170,6 +205,34 @@ RSpec.describe BlueRuvia::Adapters::CoreBluetooth do
 
       expect(client).to have_received(:close)
     end
+
+    it 'removes registered delegate listeners' do
+      events = []
+      allow(client).to receive(:request).and_return('ok' => true)
+      allow(client).to receive(:close)
+      adapter.register_disconnection_callback('device-1') { events << :disconnected }
+      adapter.subscribe_characteristic('device-1', 'heart_rate', 'heart_rate_measurement') do
+        events << :value_changed
+      end
+
+      adapter.close
+      dispatch_value_changed(delegate_proxy)
+      delegate_proxy.dispatch('name' => 'device_disconnected', 'payload' => { 'device_address' => 'device-1' })
+
+      expect(events).to be_empty
+    end
+  end
+
+  def dispatch_value_changed(delegate_proxy)
+    delegate_proxy.dispatch(
+      'name' => 'characteristic_value_changed',
+      'payload' => {
+        'device_address' => 'device-1',
+        'service_uuid' => '0000180d-0000-1000-8000-00805f9b34fb',
+        'characteristic_uuid' => '00002a37-0000-1000-8000-00805f9b34fb',
+        'value' => ["\x10"].pack('m0')
+      }
+    )
   end
 end
 # rubocop:enable RSpec/ExampleLength, RSpec/MultipleExpectations

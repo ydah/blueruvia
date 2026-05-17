@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require 'stringio'
+
 RSpec.describe BlueRuvia::Configuration do
   subject(:config) { described_class.new }
 
@@ -30,6 +32,10 @@ RSpec.describe BlueRuvia::Configuration do
 
     it 'sets logger to a Logger instance' do
       expect(config.logger).to be_a(Logger)
+    end
+
+    it 'applies the default log level to the logger' do
+      expect(config.logger.level).to eq(Logger::INFO)
     end
   end
 
@@ -64,6 +70,17 @@ RSpec.describe BlueRuvia::Configuration do
 
       expect(BlueRuvia.configuration.scan_timeout).to eq(20)
       expect(BlueRuvia.configuration.adapter).to eq(:bluez)
+    end
+
+    it 'keeps logger level in sync with log_level' do
+      logger = Logger.new(StringIO.new)
+
+      BlueRuvia.configure do |c|
+        c.logger = logger
+        c.log_level = :debug
+      end
+
+      expect(logger.level).to eq(Logger::DEBUG)
     end
   end
 

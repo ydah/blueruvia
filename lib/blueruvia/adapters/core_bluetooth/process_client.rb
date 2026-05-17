@@ -23,12 +23,12 @@ module BlueRuvia
           delegate_proxy:,
           runtime: nil,
           process_runner: Open3.method(:popen3),
-          logger: Logger.new($stdout)
+          logger: nil
         )
           @delegate_proxy = delegate_proxy
           @runtime = runtime
           @process_runner = process_runner
-          @logger = logger
+          @logger = logger || BlueRuvia.configuration.logger
           @pending_requests = {}
           @mutex = Mutex.new
           @request_mutex = Mutex.new
@@ -43,7 +43,7 @@ module BlueRuvia
             ensure_process!
             @mutex.synchronize { @pending_requests[request_id] = queue }
             write_message('id' => request_id, 'action' => action, 'params' => params)
-            result = wait_for_response(queue, action, timeout)
+            result = wait_for_response(queue, request_id, action, timeout)
             raise result if result.is_a?(Exception)
 
             result
@@ -88,10 +88,21 @@ module BlueRuvia
           raise Errors::NetworkError, "CoreBluetooth helper is unavailable: #{e.message}"
         end
 
-        def wait_for_response(queue, action, timeout)
+        def wait_for_response(queue, request_id, action, timeout)
           Timeout.timeout(timeout) { queue.pop }
         rescue Timeout::Error
+          cancel_request(request_id)
           raise Errors::TimeoutError, "CoreBluetooth helper timed out while handling #{action}"
+        end
+
+        def cancel_request(request_id)
+          write_message(
+            'id' => SecureRandom.uuid,
+            'action' => 'cancel',
+            'params' => { 'request_id' => request_id }
+          )
+        rescue Errors::BlueRuviaError
+          nil
         end
 
         def start_output_threads

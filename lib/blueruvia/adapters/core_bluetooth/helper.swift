@@ -97,7 +97,7 @@ final class Bridge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
         case .poweredOff:
             failQueuedActions(code: "invalid_state", message: "Bluetooth is powered off")
         case .unauthorized:
-            failQueuedActions(code: "security", message: "Bluetooth access is not authorized")
+            failQueuedActions(code: "security", message: bluetoothUnauthorizedMessage())
         case .unsupported:
             failQueuedActions(code: "unsupported", message: "CoreBluetooth is not supported on this device")
         @unknown default:
@@ -136,6 +136,7 @@ final class Bridge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
 
     func centralManager(_ central: CBCentralManager, didDisconnectPeripheral peripheral: CBPeripheral, error: Error?) {
         let deviceAddress = peripheral.identifier.uuidString.lowercased()
+        clearCachedObjects(deviceAddress: deviceAddress)
 
         if case .disconnect(deviceAddress) = pendingOperation?.kind {
             sendPendingResponse(["ok": true])
@@ -377,6 +378,8 @@ final class Bridge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
             handleStartScan(requestId: requestId, params: params)
         case "stop_scan":
             handleStopScan(requestId: requestId)
+        case "cancel":
+            handleCancel(requestId: requestId, params: params)
         case "connect":
             handleConnect(requestId: requestId, params: params)
         case "disconnect":
@@ -437,6 +440,15 @@ final class Bridge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     private func handleStopScan(requestId: String) {
         central.stopScan()
         finishScan()
+        sendResponse(id: requestId, result: ["ok": true])
+    }
+
+    private func handleCancel(requestId: String, params: [String: Any]) {
+        let targetRequestId = params["request_id"] as? String
+        if pendingOperation?.requestId == targetRequestId {
+            cancelPendingOperation()
+        }
+
         sendResponse(id: requestId, result: ["ok": true])
     }
 
@@ -642,6 +654,15 @@ final class Bridge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
             }
 
             peripheral.delegate = self
+
+            if !withResponse && !peripheral.canSendWriteWithoutResponse {
+                self.sendError(
+                    id: requestId,
+                    code: "invalid_state",
+                    message: "Peripheral cannot send write without response right now"
+                )
+                return
+            }
 
             if withResponse {
                 self.pendingOperation = PendingOperation(
@@ -882,7 +903,7 @@ final class Bridge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
         case .poweredOff:
             sendError(id: requestId, code: "invalid_state", message: "Bluetooth is powered off")
         case .unauthorized:
-            sendError(id: requestId, code: "security", message: "Bluetooth access is not authorized")
+            sendError(id: requestId, code: "security", message: bluetoothUnauthorizedMessage())
         case .unsupported:
             sendError(id: requestId, code: "unsupported", message: "CoreBluetooth is not supported on this device")
         @unknown default:
@@ -906,6 +927,27 @@ final class Bridge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
         }
 
         sendPendingResponse(Array(discoveredDevices.values))
+    }
+
+    private func cancelPendingOperation() {
+        guard let operation = pendingOperation else {
+            return
+        }
+
+        switch operation.kind {
+        case .scan:
+            central.stopScan()
+            scanTimer?.cancel()
+            scanTimer = nil
+        case .connect(let deviceAddress):
+            if let peripheral = peripheral(deviceAddress: deviceAddress) {
+                central.cancelPeripheralConnection(peripheral)
+            }
+        default:
+            break
+        }
+
+        pendingOperation = nil
     }
 
     private func sendPendingResponse(_ result: Any) {
@@ -943,6 +985,10 @@ final class Bridge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
 
     private func sendEvent(name: String, payload: [String: Any]) {
         writer.send(["type": "event", "name": name, "payload": payload])
+    }
+
+    private func bluetoothUnauthorizedMessage() -> String {
+        "Bluetooth access is not authorized. Enable Bluetooth permissions for the Ruby process in System Settings > Privacy & Security > Bluetooth."
     }
 
     private func peripheral(deviceAddress: String) -> CBPeripheral? {
@@ -1054,6 +1100,14 @@ final class Bridge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
             characteristicUUID: context.characteristicUUID,
             descriptorUUID: context.descriptorUUID
         )] = descriptor
+    }
+
+    private func clearCachedObjects(deviceAddress: String) {
+        let prefix = "\(deviceAddress.lowercased())|"
+        services = services.filter { !$0.key.hasPrefix(prefix) }
+        characteristics = characteristics.filter { !$0.key.hasPrefix(prefix) }
+        descriptors = descriptors.filter { !$0.key.hasPrefix(prefix) }
+        subscribedCharacteristics = subscribedCharacteristics.filter { !$0.hasPrefix(prefix) }
     }
 
     private func serviceKey(deviceAddress: String, serviceUUID: String) -> String {
