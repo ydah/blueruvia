@@ -102,6 +102,15 @@ RSpec.describe BlueRuvia::GATT::Characteristic do
           .to raise_error(BlueRuvia::Errors::InvalidStateError)
       end
 
+      it 'raises SecurityError when the service was not requested' do
+        restricted_device = restricted_device_for(adapter)
+        restricted_characteristic = restricted_characteristic_for(restricted_device)
+        restricted_device.gatt.connect
+
+        expect { restricted_characteristic.read_value }
+          .to raise_error(BlueRuvia::Errors::SecurityError, /Service not allowed/)
+      end
+
       it 'raises NotSupportedError when the characteristic is not readable' do
         device.gatt.connect
         unreadable = described_class.new(
@@ -239,5 +248,24 @@ RSpec.describe BlueRuvia::GATT::Characteristic do
           .to raise_error(BlueRuvia::Errors::InvalidStateError)
       end
     end
+  end
+
+  def restricted_device_for(adapter)
+    BlueRuvia::Device.new(
+      id: '1',
+      name: 'Test',
+      address: 'AA:BB:CC:DD:EE:FF',
+      adapter: adapter,
+      allowed_services: ['0000180f-0000-1000-8000-00805f9b34fb']
+    )
+  end
+
+  def restricted_characteristic_for(restricted_device)
+    restricted_service = BlueRuvia::GATT::Service.new(uuid: service.uuid, device: restricted_device)
+    described_class.new(
+      uuid: characteristic.uuid,
+      service: restricted_service,
+      properties: characteristic.properties
+    )
   end
 end

@@ -69,12 +69,56 @@ RSpec.describe BlueRuvia::GATT::Service do
         expect { service.get_included_services }
           .to raise_error(BlueRuvia::Errors::InvalidStateError)
       end
+
+      it 'filters included services through the device service access list' do
+        restricted_device = BlueRuvia::Device.new(
+          id: '1',
+          name: 'Test',
+          address: 'AA:BB:CC:DD:EE:FF',
+          adapter: adapter,
+          allowed_services: ['0000180d-0000-1000-8000-00805f9b34fb']
+        )
+        restricted_service = described_class.new(uuid: service.uuid, device: restricted_device)
+        restricted_device.gatt.connect
+
+        expect(restricted_service.get_included_services).to eq([])
+      end
+
+      it 'raises SecurityError when the requested included service is not allowed' do
+        restricted_device = BlueRuvia::Device.new(
+          id: '1',
+          name: 'Test',
+          address: 'AA:BB:CC:DD:EE:FF',
+          adapter: adapter,
+          allowed_services: ['0000180d-0000-1000-8000-00805f9b34fb']
+        )
+        restricted_service = described_class.new(uuid: service.uuid, device: restricted_device)
+        restricted_device.gatt.connect
+
+        expect { restricted_service.get_included_service('battery_service') }
+          .to raise_error(BlueRuvia::Errors::SecurityError, /Service not allowed/)
+      end
     end
 
     describe '#get_characteristics' do
       it 'raises InvalidStateError when the device is disconnected' do
         expect { service.get_characteristics }
           .to raise_error(BlueRuvia::Errors::InvalidStateError)
+      end
+
+      it 'raises SecurityError when the service was not requested' do
+        restricted_device = BlueRuvia::Device.new(
+          id: '1',
+          name: 'Test',
+          address: 'AA:BB:CC:DD:EE:FF',
+          adapter: adapter,
+          allowed_services: ['0000180f-0000-1000-8000-00805f9b34fb']
+        )
+        restricted_service = described_class.new(uuid: service.uuid, device: restricted_device)
+        restricted_device.gatt.connect
+
+        expect { restricted_service.get_characteristics }
+          .to raise_error(BlueRuvia::Errors::SecurityError, /Service not allowed/)
       end
     end
   end

@@ -34,6 +34,7 @@ module BlueRuvia
       def get_characteristics(uuid = nil)
         ensure_adapter!
         ensure_connected!
+        ensure_service_access!(@uuid)
 
         canonical = uuid ? UUID.canonical(uuid) : nil
         raw_chars = adapter.discover_characteristics(device.address, @uuid)
@@ -58,6 +59,8 @@ module BlueRuvia
       def get_included_services(uuid = nil)
         ensure_adapter!
         ensure_connected!
+        ensure_service_access!(@uuid)
+        ensure_service_access!(uuid) if uuid
 
         filter_included_services(uuid).map do |service|
           self.class.new(
@@ -93,7 +96,14 @@ module BlueRuvia
       def filter_included_services(uuid)
         canonical = uuid ? UUID.canonical(uuid) : nil
         adapter.discover_included_services(device.address, @uuid)
+               .then { |services| device.send(:restrict_services, services) }
                .select { |service| canonical.nil? || service[:uuid] == canonical }
+      end
+
+      def ensure_service_access!(uuid)
+        return if device.send(:allowed_service?, uuid)
+
+        raise Errors::SecurityError, "Service not allowed by request_device options: #{uuid}"
       end
     end
   end

@@ -5,6 +5,8 @@ module BlueRuvia
     class Characteristic
       include Events::Emitter
 
+      ACCESS_ERROR = 'Service not allowed'
+
       attr_reader :uuid, :service, :properties
       attr_accessor :value
 
@@ -25,6 +27,7 @@ module BlueRuvia
       def read_value
         ensure_adapter!
         ensure_connected!
+        ensure_service_access!
         ensure_readable!
 
         @value = adapter.read_characteristic(device.address, service.uuid, @uuid)
@@ -35,6 +38,7 @@ module BlueRuvia
       def write_value(data)
         ensure_adapter!
         ensure_connected!
+        ensure_service_access!
         ensure_writable!
 
         adapter.write_characteristic(device.address, service.uuid, @uuid, data, with_response: true)
@@ -48,6 +52,7 @@ module BlueRuvia
       def write_value_without_response(data)
         ensure_adapter!
         ensure_connected!
+        ensure_service_access!
         ensure_writable_without_response!
 
         adapter.write_characteristic(device.address, service.uuid, @uuid, data, with_response: false)
@@ -58,6 +63,7 @@ module BlueRuvia
       def start_notifications
         ensure_adapter!
         ensure_connected!
+        ensure_service_access!
         ensure_notifiable!
         return self if notifying?
 
@@ -73,6 +79,7 @@ module BlueRuvia
       def stop_notifications
         ensure_adapter!
         ensure_connected!
+        ensure_service_access!
         ensure_notifiable!
         return self unless notifying?
 
@@ -103,12 +110,9 @@ module BlueRuvia
       def get_descriptors(uuid = nil)
         ensure_adapter!
         ensure_connected!
+        ensure_service_access!
 
-        canonical = uuid ? UUID.canonical(uuid) : nil
-        raw_descriptors = adapter.discover_descriptors(device.address, service.uuid, @uuid)
-
-        raw_descriptors
-          .select { |descriptor| canonical.nil? || descriptor[:uuid] == canonical }
+        matching_descriptors(uuid)
           .map { |descriptor| Descriptor.new(uuid: descriptor[:uuid], characteristic: self) }
       end
 
@@ -118,36 +122,32 @@ module BlueRuvia
 
       def adapter = device.send(:adapter)
 
-      def ensure_adapter!
-        raise Errors::NotSupportedError, 'No adapter available' unless adapter
-      end
+      def ensure_adapter! = adapter || raise(Errors::NotSupportedError, 'No adapter available')
 
-      def ensure_connected!
-        raise Errors::InvalidStateError, 'Device is not connected' unless device.connected?
-      end
+      def ensure_connected! = device.connected? || raise(Errors::InvalidStateError, 'Device is not connected')
 
-      def ensure_readable!
-        return if properties.read?
+      def ensure_service_access! = allowed_service? || raise(Errors::SecurityError, "#{ACCESS_ERROR}: #{service.uuid}")
 
-        raise Errors::NotSupportedError, "Characteristic #{@uuid} does not support read"
-      end
+      def allowed_service? = device.send(:allowed_service?, service.uuid)
 
-      def ensure_writable!
-        return if properties.write?
+      def ensure_readable! = properties.read? || unsupported!('read')
 
-        raise Errors::NotSupportedError, "Characteristic #{@uuid} does not support write"
-      end
+      def ensure_writable! = properties.write? || unsupported!('write')
 
       def ensure_writable_without_response!
-        return if properties.write_without_response?
-
-        raise Errors::NotSupportedError, "Characteristic #{@uuid} does not support write without response"
+        properties.write_without_response? || unsupported!('write without response')
       end
 
-      def ensure_notifiable!
-        return if properties.notify? || properties.indicate?
+      def ensure_notifiable! = (properties.notify? || properties.indicate?) || unsupported!('notifications')
 
-        raise Errors::NotSupportedError, "Characteristic #{@uuid} does not support notifications"
+      def matching_descriptors(uuid)
+        canonical = uuid ? UUID.canonical(uuid) : nil
+        adapter.discover_descriptors(device.address, service.uuid, @uuid)
+               .select { |descriptor| canonical.nil? || descriptor[:uuid] == canonical }
+      end
+
+      def unsupported!(operation)
+        raise Errors::NotSupportedError, "Characteristic #{@uuid} does not support #{operation}"
       end
 
       def reset_notifying_on_disconnect

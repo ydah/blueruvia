@@ -18,6 +18,7 @@ module BlueRuvia
       def read_value
         ensure_adapter!
         ensure_connected!
+        ensure_service_access!
 
         @value = adapter.read_descriptor(device.address, service_uuid, char_uuid, @uuid)
       end
@@ -27,6 +28,7 @@ module BlueRuvia
       def write_value(data)
         ensure_adapter!
         ensure_connected!
+        ensure_service_access!
 
         adapter.write_descriptor(device.address, service_uuid, char_uuid, @uuid, data)
         @value = data
@@ -48,6 +50,12 @@ module BlueRuvia
 
       def ensure_connected!
         raise Errors::InvalidStateError, 'Device is not connected' unless device.connected?
+      end
+
+      def ensure_service_access!
+        return if device.send(:allowed_service?, service_uuid)
+
+        raise Errors::SecurityError, "Service not allowed by request_device options: #{service_uuid}"
       end
 
       def service_uuid

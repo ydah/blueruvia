@@ -52,6 +52,15 @@ RSpec.describe BlueRuvia::GATT::Descriptor do
           .to raise_error(BlueRuvia::Errors::InvalidStateError)
       end
 
+      it 'raises SecurityError when the service was not requested' do
+        restricted_device = restricted_device_for(adapter)
+        restricted_descriptor = restricted_descriptor_for(restricted_device)
+        restricted_device.gatt.connect
+
+        expect { restricted_descriptor.read_value }
+          .to raise_error(BlueRuvia::Errors::SecurityError, /Service not allowed/)
+      end
+
       it 'reads descriptor values from the adapter' do
         device.gatt.connect
         adapter.set_descriptor_value('00002902-0000-1000-8000-00805f9b34fb', 'value')
@@ -69,5 +78,24 @@ RSpec.describe BlueRuvia::GATT::Descriptor do
         expect(descriptor.value).to eq('updated')
       end
     end
+  end
+
+  def restricted_device_for(adapter)
+    BlueRuvia::Device.new(
+      id: '1',
+      name: 'Test',
+      address: 'AA:BB:CC:DD:EE:FF',
+      adapter: adapter,
+      allowed_services: ['0000180f-0000-1000-8000-00805f9b34fb']
+    )
+  end
+
+  def restricted_descriptor_for(restricted_device)
+    restricted_service = BlueRuvia::GATT::Service.new(uuid: service.uuid, device: restricted_device)
+    restricted_characteristic = BlueRuvia::GATT::Characteristic.new(
+      uuid: characteristic.uuid,
+      service: restricted_service
+    )
+    described_class.new(uuid: descriptor.uuid, characteristic: restricted_characteristic)
   end
 end
