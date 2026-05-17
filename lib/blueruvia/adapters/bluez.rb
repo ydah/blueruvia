@@ -25,6 +25,11 @@ module BlueRuvia
         /NotSupported/ => Errors::NotSupportedError,
         /NotReady|InProgress|Already|InvalidArguments/ => Errors::InvalidStateError
       }.freeze
+      DEVICE_INFO_PROPERTIES = {
+        address: 'Address',
+        name: 'Name',
+        rssi: 'RSSI'
+      }.freeze
 
       def initialize(
         dbus_connection: DBusConnection.new,
@@ -54,7 +59,7 @@ module BlueRuvia
       def start_scan(filters: [], timeout: 10, &)
         adapter_proxy = @dbus_connection.adapter_proxy(adapter_path)
         discovered = Concurrent::Array.new
-        discovery_subscription = subscribe_device_discovery(discovered, &)
+        scan_subscriptions = subscribe_scan_signals(discovered, filters, &)
         apply_discovery_filter(adapter_proxy, filters)
         collect_cached_devices(discovered, filters, &)
         adapter_proxy.StartDiscovery
@@ -64,7 +69,7 @@ module BlueRuvia
       rescue ::DBus::Error => e
         raise map_dbus_error(e, context: 'D-Bus error during scan', fallback: Errors::NetworkError)
       ensure
-        @signal_handler.unsubscribe(discovery_subscription) if discovery_subscription
+        Array(scan_subscriptions).each { |subscription_id| @signal_handler.unsubscribe(subscription_id) }
         stop_scan
       end
 
@@ -271,6 +276,13 @@ module BlueRuvia
         adapter_proxy.SetDiscoveryFilter(discovery_filter)
       end
 
+      def subscribe_scan_signals(discovered, filters, &)
+        [
+          subscribe_device_discovery(discovered, &),
+          subscribe_scan_property_updates(discovered, filters, &)
+        ]
+      end
+
       def subscribe_device_discovery(discovered)
         @signal_handler.subscribe('/', OBJECT_MANAGER_INTERFACE, 'InterfacesAdded') do |args|
           _, interfaces = args
@@ -279,6 +291,19 @@ module BlueRuvia
           device_info = build_device_info(interfaces[DEVICE_INTERFACE])
           record_discovered_device(discovered, device_info)
           yield(device_info) if block_given?
+        end
+      end
+
+      def subscribe_scan_property_updates(discovered, filters)
+        @signal_handler.subscribe(
+          adapter_path,
+          PROPERTIES_INTERFACE,
+          'PropertiesChanged',
+          path_namespace: true
+        ) do |args, object_path|
+          handle_scan_properties_changed(discovered, filters, object_path, args) do |device_info|
+            yield(device_info) if block_given?
+          end
         end
       end
 
@@ -300,6 +325,7 @@ module BlueRuvia
         else
           discovered << device_info
         end
+        discovered[existing_index || -1]
       end
 
       def filter_devices(discovered, filters)
@@ -405,14 +431,22 @@ module BlueRuvia
         { uuid: props['UUID'] }
       end
 
-      def build_device_info(props)
-        {
-          address: props['Address'],
-          name: props['Name'],
-          rssi: props['RSSI'],
-          services: props['UUIDs'] || [],
-          manufacturer_data: normalize_manufacturer_data(props['ManufacturerData'])
-        }
+      def build_device_info(props, partial: false)
+        info = {}
+        DEVICE_INFO_PROPERTIES.each do |key, property_name|
+          assign_device_info(info, key, props, property_name, partial)
+        end
+        assign_device_info(info, :services, props, 'UUIDs', partial) { |uuids| uuids || [] }
+        assign_device_info(info, :manufacturer_data, props, 'ManufacturerData', partial) do |manufacturer_data|
+          normalize_manufacturer_data(manufacturer_data)
+        end
+        info
+      end
+
+      def assign_device_info(info, key, props, property_name, partial)
+        return if partial && !props.key?(property_name)
+
+        info[key] = block_given? ? yield(props[property_name]) : props[property_name]
       end
 
       def parse_characteristic_flags(flags)
@@ -448,6 +482,27 @@ module BlueRuvia
         return unless previously_connected && !connected
 
         @disconnection_callbacks[device_address]&.call
+      end
+
+      def handle_scan_properties_changed(discovered, filters, object_path, args)
+        interface, changed, = args
+        return unless interface == DEVICE_INTERFACE
+
+        address = device_address_from_path(object_path)
+        return unless address
+
+        device_info = build_device_info(changed.merge('Address' => address), partial: true)
+        updated_device = record_discovered_device(discovered, device_info)
+        return if Array(filters).any? && !RequestDeviceOptions.new(filters: filters).matches?(updated_device)
+
+        yield(updated_device) if block_given?
+      end
+
+      def device_address_from_path(object_path)
+        device_segment = object_path&.split('/')&.find { |segment| segment.start_with?('dev_') }
+        return unless device_segment
+
+        device_segment.delete_prefix('dev_').tr('_', ':')
       end
 
       def update_device_state(device_address, **values)

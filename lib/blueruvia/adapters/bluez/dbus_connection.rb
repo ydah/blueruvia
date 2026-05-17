@@ -7,7 +7,7 @@ module BlueRuvia
         BLUEZ_SERVICE = 'org.bluez'
         SIGNAL_RULE_TEMPLATE =
           "type='signal',sender='#{BLUEZ_SERVICE}',interface='%<interface>s'," \
-          "member='%<signal_name>s',path='%<path>s'".freeze
+          "member='%<signal_name>s',%<path_match>s='%<path>s'".freeze
 
         def initialize
           @bus = nil
@@ -51,11 +51,18 @@ module BlueRuvia
         # @param interface [String]
         # @param signal_name [String]
         # @param callback [Proc]
+        # @param path_namespace [Boolean] match the path and its descendants
         # @return [String] the registered match rule
-        def add_match_rule(path:, interface:, signal_name:, &callback)
-          rule = format(SIGNAL_RULE_TEMPLATE, path: path, interface: interface, signal_name: signal_name)
+        def add_match_rule(path:, interface:, signal_name:, path_namespace: false, &callback)
+          rule = format(
+            SIGNAL_RULE_TEMPLATE,
+            path: path,
+            path_match: path_namespace ? 'path_namespace' : 'path',
+            interface: interface,
+            signal_name: signal_name
+          )
           bus.add_match(rule) do |message|
-            callback.call(extract_message_args(message))
+            callback.call(extract_message_args(message), extract_message_path(message))
           end
           rule
         end
@@ -77,6 +84,13 @@ module BlueRuvia
           return message.params if message.respond_to?(:params)
 
           Array(message)
+        end
+
+        def extract_message_path(message)
+          return message.path if message.respond_to?(:path)
+          return message.object_path if message.respond_to?(:object_path)
+
+          nil
         end
       end
     end

@@ -116,20 +116,22 @@ RSpec.describe BlueRuvia::Adapters::BlueZ do
 
   describe '#start_scan' do
     it 'starts discovery, collects signals, and stops scanning' do
-      allow(signal_handler).to receive(:subscribe) do |_path, _interface, _signal_name, &block|
-        block.call([
-                     '/org/bluez/hci0/dev_AA_BB',
-                     {
-                       described_class::DEVICE_INTERFACE => {
-                         'Address' => 'AA:BB',
-                         'Name' => 'Heart',
-                         'RSSI' => -40,
-                         'UUIDs' => ['0000180d-0000-1000-8000-00805f9b34fb'],
-                         'ManufacturerData' => { 76 => [1, 2, 3] }
+      allow(signal_handler).to receive(:subscribe) do |_path, _interface, signal_name, **_options, &block|
+        if signal_name == 'InterfacesAdded'
+          block.call([
+                       '/org/bluez/hci0/dev_AA_BB',
+                       {
+                         described_class::DEVICE_INTERFACE => {
+                           'Address' => 'AA:BB',
+                           'Name' => 'Heart',
+                           'RSSI' => -40,
+                           'UUIDs' => ['0000180d-0000-1000-8000-00805f9b34fb'],
+                           'ManufacturerData' => { 76 => [1, 2, 3] }
+                         }
                        }
-                     }
-                   ])
-        'scan-subscription'
+                     ])
+        end
+        "#{signal_name}-subscription"
       end
       allow(adapter).to receive(:process_scan_events) { adapter.stop_scan }
 
@@ -140,7 +142,8 @@ RSpec.describe BlueRuvia::Adapters::BlueZ do
       )
       expect(adapter_proxy).to have_received(:StartDiscovery)
       expect(adapter_proxy).to have_received(:StopDiscovery)
-      expect(signal_handler).to have_received(:unsubscribe).with('scan-subscription')
+      expect(signal_handler).to have_received(:unsubscribe).with('InterfacesAdded-subscription')
+      expect(signal_handler).to have_received(:unsubscribe).with('PropertiesChanged-subscription')
       expect(devices).to eq([
                               {
                                 address: 'AA:BB',
@@ -148,6 +151,66 @@ RSpec.describe BlueRuvia::Adapters::BlueZ do
                                 rssi: -40,
                                 services: ['0000180d-0000-1000-8000-00805f9b34fb'],
                                 manufacturer_data: { 76 => [1, 2, 3].pack('C*') }
+                              }
+                            ])
+    end
+
+    it 'merges BlueZ PropertiesChanged advertisement updates during scan' do
+      discovery_callback = nil
+      properties_callback = nil
+      allow(signal_handler).to receive(:subscribe) do |_path, _interface, signal_name, **_options, &block|
+        case signal_name
+        when 'InterfacesAdded'
+          discovery_callback = block
+          'discovery-subscription'
+        when 'PropertiesChanged'
+          properties_callback = block
+          'properties-subscription'
+        end
+      end
+      allow(adapter).to receive(:process_scan_events) do
+        discovery_callback.call([
+                                  '/org/bluez/hci0/dev_AA_BB',
+                                  {
+                                    described_class::DEVICE_INTERFACE => {
+                                      'Address' => 'AA:BB',
+                                      'Name' => 'Heart',
+                                      'RSSI' => -60,
+                                      'UUIDs' => ['0000180d-0000-1000-8000-00805f9b34fb'],
+                                      'ManufacturerData' => { 76 => [1, 2, 3] }
+                                    }
+                                  }
+                                ])
+        properties_callback.call(
+          [
+            described_class::DEVICE_INTERFACE,
+            {
+              'RSSI' => -42,
+              'UUIDs' => %w[
+                0000180d-0000-1000-8000-00805f9b34fb
+                0000180f-0000-1000-8000-00805f9b34fb
+              ],
+              'ManufacturerData' => { 76 => [9] }
+            },
+            []
+          ],
+          '/org/bluez/hci0/dev_AA_BB'
+        )
+        adapter.stop_scan
+      end
+
+      devices = adapter.start_scan(filters: [], timeout: 1)
+
+      expect(devices).to eq([
+                              {
+                                address: 'AA:BB',
+                                name: 'Heart',
+                                rssi: -42,
+                                services: %w[
+                                  0000180d-0000-1000-8000-00805f9b34fb
+                                  0000180f-0000-1000-8000-00805f9b34fb
+                                ],
+                                manufacturer_data: { 76 => [9].pack('C*') }
                               }
                             ])
     end
@@ -293,7 +356,7 @@ RSpec.describe BlueRuvia::Adapters::BlueZ do
   describe 'disconnection callbacks' do
     it 'invokes the callback when BlueZ reports a remote disconnect' do
       subscription_block = nil
-      allow(signal_handler).to receive(:subscribe) do |_path, _interface, _signal_name, &block|
+      allow(signal_handler).to receive(:subscribe) do |_path, _interface, _signal_name, **_options, &block|
         subscription_block = block
         'device-subscription'
       end
@@ -388,7 +451,7 @@ RSpec.describe BlueRuvia::Adapters::BlueZ do
   describe '#subscribe_characteristic' do
     it 'subscribes to notifications and forwards value updates' do
       subscription_callback = nil
-      allow(signal_handler).to receive(:subscribe) do |_path, _interface, _signal_name, &block|
+      allow(signal_handler).to receive(:subscribe) do |_path, _interface, _signal_name, **_options, &block|
         subscription_callback = block
         'notification-subscription'
       end

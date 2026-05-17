@@ -60,17 +60,32 @@ RSpec.describe BlueRuvia::Adapters::BlueZ::DBusConnection do
       allow(bus).to receive(:add_match) do |_rule, &block|
         callback = block
       end
-      message = double('Message', params: ['payload'])
+      message = double('Message', params: ['payload'], path: '/test')
+      interface = 'org.test.Interface'
       received_args = nil
+      received_path = nil
 
-      rule = connection.add_match_rule(path: '/test', interface: 'org.test.Interface', signal_name: 'Changed') do |args|
+      connection.add_match_rule(path: '/test', interface: interface, signal_name: 'Changed') do |args, path|
         received_args = args
+        received_path = path
       end
       callback.call(message)
 
-      expect(rule).to include("path='/test'")
-      expect(rule).to include("interface='org.test.Interface'")
       expect(received_args).to eq(['payload'])
+      expect(received_path).to eq('/test')
+    end
+
+    it 'can register a path namespace match rule' do
+      allow(bus).to receive(:add_match)
+
+      rule = connection.add_match_rule(
+        path: '/org/bluez/hci0',
+        interface: 'org.freedesktop.DBus.Properties',
+        signal_name: 'PropertiesChanged',
+        path_namespace: true
+      ) { nil }
+
+      expect(rule).to include("path_namespace='/org/bluez/hci0'")
     end
   end
 

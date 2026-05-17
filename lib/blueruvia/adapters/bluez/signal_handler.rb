@@ -20,9 +20,9 @@ module BlueRuvia
         # @param signal_name [String]
         # @param callback [Proc]
         # @return [String] subscription ID
-        def subscribe(object_path, interface, signal_name, &callback)
+        def subscribe(object_path, interface, signal_name, path_namespace: false, &callback)
           subscription_id = SecureRandom.uuid
-          subscription = build_subscription(object_path, interface, signal_name, callback)
+          subscription = build_subscription(object_path, interface, signal_name, path_namespace, callback)
 
           @mutex.synchronize do
             @subscriptions[subscription_id] = subscription
@@ -65,19 +65,20 @@ module BlueRuvia
           end
 
           matching_subscriptions.each do |subscription|
-            @thread_pool.post { subscription[:callback].call(args) }
+            @thread_pool.post { subscription[:callback].call(args, object_path) }
           end
         end
 
         private
 
-        def build_subscription(object_path, interface, signal_name, callback)
+        def build_subscription(object_path, interface, signal_name, path_namespace, callback)
           {
             object_path: object_path,
             interface: interface,
             signal_name: signal_name,
+            path_namespace: path_namespace,
             callback: callback,
-            key: subscription_key(object_path, interface, signal_name)
+            key: subscription_key(object_path, interface, signal_name, path_namespace)
           }
         end
 
@@ -91,9 +92,15 @@ module BlueRuvia
           rule = @dbus_connection.add_match_rule(
             path: subscription[:object_path],
             interface: subscription[:interface],
-            signal_name: subscription[:signal_name]
-          ) do |args|
-            dispatch(subscription[:object_path], subscription[:interface], subscription[:signal_name], args)
+            signal_name: subscription[:signal_name],
+            path_namespace: subscription[:path_namespace]
+          ) do |args, object_path|
+            dispatch(
+              object_path || subscription[:object_path],
+              subscription[:interface],
+              subscription[:signal_name],
+              args
+            )
           end
 
           @registrations[subscription[:key]] = { count: 1, rule: rule }
@@ -112,14 +119,22 @@ module BlueRuvia
           @registrations.delete(subscription[:key])
         end
 
-        def subscription_key(object_path, interface, signal_name)
-          [object_path, interface, signal_name].join('|')
+        def subscription_key(object_path, interface, signal_name, path_namespace)
+          [object_path, interface, signal_name, path_namespace].join('|')
         end
 
         def matches_subscription?(subscription, object_path, interface, signal_name)
-          subscription[:object_path] == object_path &&
+          matches_path?(subscription, object_path) &&
             subscription[:interface] == interface &&
             subscription[:signal_name] == signal_name
+        end
+
+        def matches_path?(subscription, object_path)
+          return subscription[:object_path] == object_path unless subscription[:path_namespace]
+          return true if subscription[:object_path] == '/'
+
+          object_path == subscription[:object_path] ||
+            object_path.start_with?("#{subscription[:object_path]}/")
         end
       end
     end

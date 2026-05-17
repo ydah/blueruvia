@@ -31,6 +31,23 @@ RSpec.describe BlueRuvia::Adapters::BlueZ::SignalHandler do
                                [:second, ['payload']]
                              ])
     end
+
+    it 'dispatches namespace subscriptions for descendant paths with the signal path' do
+      received = []
+
+      handler.subscribe('/org/bluez/hci0', 'org.test.Interface', 'Changed', path_namespace: true) do |args, path|
+        received << [args, path]
+      end
+      handler.dispatch('/org/bluez/hci0/dev_AA_BB', 'org.test.Interface', 'Changed', ['payload'])
+
+      expect(dbus_connection).to have_received(:add_match_rule).with(
+        path: '/org/bluez/hci0',
+        interface: 'org.test.Interface',
+        signal_name: 'Changed',
+        path_namespace: true
+      )
+      expect(received).to eq([[['payload'], '/org/bluez/hci0/dev_AA_BB']])
+    end
   end
 
   describe '#unsubscribe' do
