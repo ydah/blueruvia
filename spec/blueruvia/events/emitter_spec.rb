@@ -74,6 +74,14 @@ RSpec.describe BlueRuvia::Events::Emitter do
       expect(count).to eq(1)
     end
 
+    it 'removes the wrapper listener after the first emission' do
+      emitter.once(:test) { nil }
+
+      emitter.emit(:test)
+
+      expect(emitter.send(:event_listeners)[:test]).to be_empty
+    end
+
     it 'raises ArgumentError without a listener block' do
       expect { emitter.once(:test) }.to raise_error(ArgumentError, /listener block/)
     end

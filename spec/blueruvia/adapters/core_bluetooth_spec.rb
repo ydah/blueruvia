@@ -82,6 +82,40 @@ RSpec.describe BlueRuvia::Adapters::CoreBluetooth do
         ]
       )
     end
+
+    it 'preserves every CoreBluetooth property flag emitted by the helper' do
+      raw_properties = {
+        'broadcast' => true,
+        'read' => true,
+        'write_without_response' => true,
+        'write' => true,
+        'notify' => true,
+        'indicate' => true,
+        'authenticated_signed_writes' => true,
+        'extended_properties' => true
+      }
+      allow(client).to receive(:request).and_return(
+        [
+          {
+            'uuid' => '2a37',
+            'properties' => raw_properties
+          }
+        ]
+      )
+
+      characteristics = adapter.discover_characteristics('device-1', 'heart_rate')
+
+      expect(characteristics.first[:properties]).to eq(
+        broadcast: true,
+        read: true,
+        write_without_response: true,
+        write: true,
+        notify: true,
+        indicate: true,
+        authenticated_signed_writes: true,
+        extended_properties: true
+      )
+    end
   end
 
   describe '#read_characteristic' do
