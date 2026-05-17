@@ -198,6 +198,37 @@ RSpec.describe BlueRuvia::Bluetooth do
       expect(devices.map(&:name)).to eq(['Heart'])
     end
 
+    it 'returns devices with unrestricted GATT service access' do
+      mock_adapter.services['AA:BB:CC:DD:EE:01'] = [
+        { uuid: '0000180d-0000-1000-8000-00805f9b34fb', primary: true },
+        { uuid: '0000180f-0000-1000-8000-00805f9b34fb', primary: true }
+      ]
+
+      device = described_class.scan(filters: [{ services: ['heart_rate'] }]).first
+      device.gatt.connect
+
+      expect(device.gatt.get_primary_service('battery_service').uuid)
+        .to eq('0000180f-0000-1000-8000-00805f9b34fb')
+    end
+
+    it 'emits scan devices with unrestricted GATT service access' do
+      accessible_services = []
+      mock_adapter.services['AA:BB:CC:DD:EE:01'] = [
+        { uuid: '0000180d-0000-1000-8000-00805f9b34fb', primary: true },
+        { uuid: '0000180f-0000-1000-8000-00805f9b34fb', primary: true }
+      ]
+      described_class.on(:device_found) do |device|
+        next unless device.address == 'AA:BB:CC:DD:EE:01'
+
+        device.gatt.connect
+        accessible_services << device.gatt.get_primary_service('battery_service').uuid
+      end
+
+      described_class.scan(filters: [{ services: ['heart_rate'] }])
+
+      expect(accessible_services).to eq(['0000180f-0000-1000-8000-00805f9b34fb'])
+    end
+
     it 'emits scan lifecycle and matching device discovery events' do
       events = []
       described_class.on(:scan_started) { events << :scan_started }

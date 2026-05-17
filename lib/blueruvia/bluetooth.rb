@@ -44,10 +44,12 @@ module BlueRuvia
           filters: options&.filters || [],
           timeout: timeout
         ) do |device_info|
-          emit_device_found(device_info) if scan_match?(device_info, options)
+          emit_device_found(device_info, allowed_services: nil) if scan_match?(device_info, options)
         end
 
-        Array(discovered).filter_map { |device_info| build_device(device_info) if scan_match?(device_info, options) }
+        Array(discovered).filter_map do |device_info|
+          build_device(device_info, allowed_services: nil) if scan_match?(device_info, options)
+        end
       ensure
         stop_scanning!
       end
@@ -124,8 +126,8 @@ module BlueRuvia
         options.nil? || options.matches?(device_info)
       end
 
-      def emit_device_found(device_info)
-        emit(:device_found, build_device(device_info))
+      def emit_device_found(device_info, allowed_services: [])
+        emit(:device_found, build_device(device_info, allowed_services: allowed_services))
       end
 
       def select_device(discovered, options)
@@ -133,22 +135,23 @@ module BlueRuvia
         matches.empty? ? nil : select_with_strategy(matches)
       end
 
-      def build_device(info)
+      def build_device(info, allowed_services: [])
         existing_device = find_device(info[:address])
-        return update_device(existing_device, info) if existing_device
+        return update_device(existing_device, info, allowed_services) if existing_device
 
         device = Device.new(
           id: info[:address],
           name: info[:name],
           address: info[:address],
           adapter: adapter,
-          allowed_services: []
+          allowed_services: allowed_services
         )
         devices << device
-        update_device(device, info)
+        update_device(device, info, allowed_services)
       end
 
-      def update_device(device, info)
+      def update_device(device, info, allowed_services)
+        apply_service_access(device, allowed_services)
         device.send(
           :update_advertisement_data!,
           name: info[:name],
@@ -157,6 +160,10 @@ module BlueRuvia
           manufacturer_data: info[:manufacturer_data]
         )
         device
+      end
+
+      def apply_service_access(device, allowed_services)
+        device.send(:grant_all_services!) if allowed_services.nil?
       end
 
       def selectable_device(info, options)

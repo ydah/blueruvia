@@ -110,6 +110,10 @@ module BlueRuvia
       @allowed_services |= service_uuids
     end
 
+    def grant_all_services!
+      @allowed_services = nil
+    end
+
     def allowed_service?(uuid)
       return true if @allowed_services.nil?
 
