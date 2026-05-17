@@ -36,6 +36,23 @@ RSpec.describe BlueRuvia::RequestDeviceOptions do
     end
   end
 
+  describe '#allowed_services' do
+    it 'combines filtered and optional services without duplicates' do
+      options = described_class.new(
+        filters: [{ services: %w[heart_rate battery_service] }],
+        optional_services: %w[battery_service generic_access]
+      )
+
+      expect(options.allowed_services).to eq(
+        %w[
+          0000180d-0000-1000-8000-00805f9b34fb
+          0000180f-0000-1000-8000-00805f9b34fb
+          00001800-0000-1000-8000-00805f9b34fb
+        ]
+      )
+    end
+  end
+
   describe '#matches?' do
     context 'with accept_all_devices' do
       let(:options) { described_class.new(accept_all_devices: true) }

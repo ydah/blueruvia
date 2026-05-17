@@ -108,6 +108,12 @@ module BlueRuvia
       @filters.any? { |filter| matches_filter?(filter, device_info) }
     end
 
+    # @return [Array<String>] services available through GATT after selection
+    def allowed_services
+      filter_services = Array(@filters).flat_map { |filter| filter.fetch(:services, []) }
+      (filter_services + @optional_services).uniq
+    end
+
     private
 
     def validate!

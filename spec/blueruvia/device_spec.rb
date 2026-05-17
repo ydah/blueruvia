@@ -51,6 +51,45 @@ RSpec.describe BlueRuvia::Device do
     end
   end
 
+  describe '#advertisement_data' do
+    let(:seen_at) { Time.utc(2026, 5, 17, 12, 0, 0) }
+
+    before do
+      device.send(
+        :update_advertisement_data!,
+        rssi: -42,
+        service_uuids: ['0000180d-0000-1000-8000-00805f9b34fb'],
+        manufacturer_data: { 76 => "\x01\x02" },
+        last_seen_at: seen_at
+      )
+    end
+
+    it 'exposes advertisement fields from the latest update' do
+      expect(device.advertisement_data).to include(
+        name: 'TestDevice',
+        rssi: -42,
+        service_uuids: ['0000180d-0000-1000-8000-00805f9b34fb'],
+        manufacturer_data: { 76 => "\x01\x02" },
+        last_seen_at: seen_at
+      )
+    end
+
+    it 'exposes individual advertisement readers' do
+      expect([device.rssi, device.service_uuids, device.manufacturer_data, device.last_seen_at]).to eq(
+        [-42, ['0000180d-0000-1000-8000-00805f9b34fb'], { 76 => "\x01\x02" }, seen_at]
+      )
+    end
+
+    it 'emits advertisement_received when advertisement data changes' do
+      received = []
+      device.on(:advertisement_received) { |event_device| received << event_device.address }
+
+      device.send(:update_advertisement_data!, rssi: -50)
+
+      expect(received).to eq(['AA:BB:CC:DD:EE:FF'])
+    end
+  end
+
   describe '#to_s' do
     it 'includes name and address' do
       expect(device.to_s).to include('TestDevice')

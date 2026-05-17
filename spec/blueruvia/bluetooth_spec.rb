@@ -39,6 +39,57 @@ RSpec.describe BlueRuvia::Bluetooth do
         device = described_class.request_device(filters: [{ services: ['heart_rate'] }])
         expect(device.name).to eq('HeartRate')
       end
+
+      it 'exposes advertised service UUIDs on the selected device' do
+        device = described_class.request_device(filters: [{ services: ['heart_rate'] }])
+
+        expect(device.service_uuids).to eq(['0000180d-0000-1000-8000-00805f9b34fb'])
+        expect(device.last_seen_at).to be_a(Time)
+      end
+    end
+
+    context 'with optional services' do
+      before do
+        mock_adapter.devices = [
+          {
+            address: 'AA:BB:CC:DD:EE:FF',
+            name: 'Combo',
+            services: %w[
+              0000180d-0000-1000-8000-00805f9b34fb
+              0000180f-0000-1000-8000-00805f9b34fb
+            ]
+          }
+        ]
+        mock_adapter.services['AA:BB:CC:DD:EE:FF'] = [
+          { uuid: '0000180d-0000-1000-8000-00805f9b34fb', primary: true },
+          { uuid: '0000180f-0000-1000-8000-00805f9b34fb', primary: true }
+        ]
+      end
+
+      it 'allows access to filtered and optional services' do
+        device = described_class.request_device(
+          filters: [{ services: ['heart_rate'] }],
+          optional_services: ['battery_service']
+        )
+        device.gatt.connect
+
+        expect(device.gatt.get_primary_services.map(&:uuid)).to eq(
+          %w[
+            0000180d-0000-1000-8000-00805f9b34fb
+            0000180f-0000-1000-8000-00805f9b34fb
+          ]
+        )
+        expect(device.gatt.get_primary_service('battery_service').uuid)
+          .to eq('0000180f-0000-1000-8000-00805f9b34fb')
+      end
+
+      it 'rejects access to services that were not requested' do
+        device = described_class.request_device(filters: [{ services: ['heart_rate'] }])
+        device.gatt.connect
+
+        expect { device.gatt.get_primary_service('battery_service') }
+          .to raise_error(BlueRuvia::Errors::SecurityError, /Service not allowed/)
+      end
     end
 
     context 'with strongest device selector' do

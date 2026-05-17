@@ -27,6 +27,7 @@ module BlueRuvia
         device = select_device(Array(discovered), options)
         raise Errors::TimeoutError, 'No device found matching the filters' unless device
 
+        device.send(:grant_services!, options.allowed_services)
         device
       ensure
         stop_scanning!
@@ -94,15 +95,21 @@ module BlueRuvia
       end
 
       def select_device(discovered, options)
-        matches = discovered.filter_map { |device_info| build_device(device_info) if options.matches?(device_info) }
+        matches = discovered.filter_map { |device_info| selectable_device(device_info, options) }
         matches.empty? ? nil : select_with_strategy(matches)
       end
 
       def build_device(info)
-        existing_device = devices.find { |device| device.address == info[:address] }
+        existing_device = find_device(info[:address])
         return update_device(existing_device, info) if existing_device
 
-        device = Device.new(id: info[:address], name: info[:name], address: info[:address], adapter: adapter)
+        device = Device.new(
+          id: info[:address],
+          name: info[:name],
+          address: info[:address],
+          adapter: adapter,
+          allowed_services: []
+        )
         devices << device
         update_device(device, info)
       end
@@ -112,9 +119,20 @@ module BlueRuvia
           :update_advertisement_data!,
           name: info[:name],
           rssi: info[:rssi],
+          service_uuids: info[:services],
           manufacturer_data: info[:manufacturer_data]
         )
         device
+      end
+
+      def selectable_device(info, options)
+        return unless options.matches?(info)
+
+        find_device(info[:address]) || build_device(info)
+      end
+
+      def find_device(address)
+        devices.find { |device| device.address == address }
       end
 
       def select_with_strategy(matches)

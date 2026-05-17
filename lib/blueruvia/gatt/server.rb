@@ -56,6 +56,8 @@ module BlueRuvia
         ensure_connected!
         raise Errors::NotSupportedError, 'No adapter available' unless adapter
 
+        ensure_service_access!(uuid) if uuid
+
         filter_and_build_services(uuid)
       end
 
@@ -81,10 +83,20 @@ module BlueRuvia
 
       def filter_and_build_services(uuid)
         canonical = uuid ? UUID.canonical(uuid) : nil
-        adapter.discover_services(device.address)
-               .select { |s| s[:primary] }
-               .select { |s| canonical.nil? || s[:uuid] == canonical }
-               .map { |s| Service.new(uuid: s[:uuid], device: device, primary: s[:primary]) }
+        accessible_primary_services
+          .select { |service| canonical.nil? || service[:uuid] == canonical }
+          .map { |service| Service.new(uuid: service[:uuid], device: device, primary: service[:primary]) }
+      end
+
+      def accessible_primary_services
+        services = adapter.discover_services(device.address).select { |service| service[:primary] }
+        device.send(:restrict_services, services)
+      end
+
+      def ensure_service_access!(uuid)
+        return if device.send(:allowed_service?, uuid)
+
+        raise Errors::SecurityError, "Service not allowed by request_device options: #{uuid}"
       end
     end
   end
