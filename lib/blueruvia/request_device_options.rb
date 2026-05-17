@@ -88,6 +88,11 @@ module BlueRuvia
   end
 
   class RequestDeviceOptions
+    FILTER_KEY_ALIASES = {
+      manufacturer_data: %w[manufacturerData],
+      name_prefix: %w[namePrefix]
+    }.freeze
+
     attr_reader :filters, :optional_services, :accept_all_devices
 
     # @param filters [Array<Hash>, nil]
@@ -167,11 +172,22 @@ module BlueRuvia
 
     def normalize_filter(filter)
       {
-        services: normalize_services(filter[:services]),
-        name: filter[:name],
-        name_prefix: filter[:name_prefix],
-        manufacturer_data: ManufacturerDataMatcher.normalize(filter[:manufacturer_data])
+        services: normalize_services(filter_value(filter, :services)),
+        name: filter_value(filter, :name),
+        name_prefix: filter_value(filter, :name_prefix),
+        manufacturer_data: ManufacturerDataMatcher.normalize(filter_value(filter, :manufacturer_data))
       }.compact
+    end
+
+    def filter_value(filter, key)
+      candidate_keys(key).each do |candidate|
+        return filter[candidate] if filter.key?(candidate)
+      end
+      nil
+    end
+
+    def candidate_keys(key)
+      [key, key.to_s, *FILTER_KEY_ALIASES.fetch(key, [])]
     end
 
     def normalize_services(services)

@@ -34,6 +34,13 @@ RSpec.describe BlueRuvia::RequestDeviceOptions do
       expect(options.filters.first[:services]).to eq(['0000180d-0000-1000-8000-00805f9b34fb'])
       expect(options.optional_services).to eq(['0000180f-0000-1000-8000-00805f9b34fb'])
     end
+
+    it 'accepts string filter keys' do
+      options = described_class.new(filters: [{ 'services' => ['heart_rate'], 'namePrefix' => 'Heart' }])
+
+      expect(options.filters.first[:services]).to eq(['0000180d-0000-1000-8000-00805f9b34fb'])
+      expect(options.filters.first[:name_prefix]).to eq('Heart')
+    end
   end
 
   describe '#allowed_services' do

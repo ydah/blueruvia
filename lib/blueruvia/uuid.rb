@@ -49,7 +49,7 @@ module BlueRuvia
       # @param uuid [String] a 128-bit UUID string
       # @return [String, nil] the service/characteristic name, or nil
       def service_name(uuid)
-        short = uuid[4..7].to_i(16)
+        short = canonical(uuid)[4..7].to_i(16)
         REVERSE_MAP[short]
       end
 

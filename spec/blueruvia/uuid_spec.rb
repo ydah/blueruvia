@@ -101,5 +101,10 @@ RSpec.describe BlueRuvia::UUID do
 
       expect([described_class.name(uuid), described_class.assigned_name(uuid)]).to eq(%w[heart_rate heart_rate])
     end
+
+    it 'accepts assigned number inputs' do
+      expect([described_class.service_name('180d'), described_class.service_name(0x2a19)])
+        .to eq(%w[heart_rate battery_level])
+    end
   end
 end
