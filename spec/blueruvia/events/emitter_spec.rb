@@ -30,6 +30,10 @@ RSpec.describe BlueRuvia::Events::Emitter do
     it 'returns self for chaining' do
       expect(emitter.on(:test) {}).to eq(emitter) # rubocop:disable Lint/EmptyBlock
     end
+
+    it 'raises ArgumentError without a listener block' do
+      expect { emitter.on(:test) }.to raise_error(ArgumentError, /listener block/)
+    end
   end
 
   describe '#off' do
@@ -47,6 +51,17 @@ RSpec.describe BlueRuvia::Events::Emitter do
       block = proc {}
       expect(emitter.off(:test, &block)).to eq(emitter)
     end
+
+    it 'removes all listeners for the event when no block is given' do
+      count = 0
+      emitter.on(:test) { count += 1 }
+      emitter.on(:test) { count += 1 }
+
+      emitter.off(:test)
+      emitter.emit(:test)
+
+      expect(count).to eq(0)
+    end
   end
 
   describe '#once' do
@@ -57,6 +72,10 @@ RSpec.describe BlueRuvia::Events::Emitter do
       emitter.emit(:test)
 
       expect(count).to eq(1)
+    end
+
+    it 'raises ArgumentError without a listener block' do
+      expect { emitter.once(:test) }.to raise_error(ArgumentError, /listener block/)
     end
   end
 

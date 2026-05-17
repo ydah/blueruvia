@@ -26,6 +26,8 @@ jobs:
         run: bundle exec rubocop
       - name: Run tests
         run: bundle exec rspec
+      - name: Build gem
+        run: bundle exec rake build
 
   test-macos:
     runs-on: macos-latest

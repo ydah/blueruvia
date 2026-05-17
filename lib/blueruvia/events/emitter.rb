@@ -7,6 +7,8 @@ module BlueRuvia
       # @param block [Proc] the callback
       # @return [self]
       def on(event_name, &block)
+        raise ArgumentError, 'Event listener block is required' unless block
+
         synchronize_listeners do
           listeners = event_listeners[event_name]
           listeners << block unless listeners.include?(block)
@@ -19,7 +21,11 @@ module BlueRuvia
       # @return [self]
       def off(event_name, &block)
         synchronize_listeners do
-          event_listeners[event_name].delete(block)
+          if block
+            event_listeners[event_name].delete(block)
+          else
+            event_listeners.delete(event_name)
+          end
         end
         self
       end
@@ -28,6 +34,8 @@ module BlueRuvia
       # @param block [Proc] the callback
       # @return [self]
       def once(event_name, &block)
+        raise ArgumentError, 'Event listener block is required' unless block
+
         wrapper = proc do |*args|
           off(event_name, &wrapper)
           block.call(*args)
