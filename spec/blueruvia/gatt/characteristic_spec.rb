@@ -110,6 +110,14 @@ RSpec.describe BlueRuvia::GATT::Characteristic do
         expect(characteristic.read_value).to eq('value')
         expect(characteristic.value).to eq('value')
       end
+
+      it 'can exercise adapter read failures through the mock adapter' do
+        device.gatt.connect
+        adapter.fail_next!(:read_characteristic, BlueRuvia::Errors::NetworkError.new('read failed'))
+
+        expect { characteristic.read_value }
+          .to raise_error(BlueRuvia::Errors::NetworkError, 'read failed')
+      end
     end
 
     describe '#write_value' do

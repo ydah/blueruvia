@@ -11,6 +11,15 @@ RSpec.describe BlueRuvia::GATT::Server do
       expect(device).to be_connected
     end
 
+    it 'leaves the device disconnected when the adapter connect fails' do
+      mock_adapter.fail_next!(:connect, BlueRuvia::Errors::ConnectionError.new('connect failed'))
+
+      expect { server.connect }
+        .to raise_error(BlueRuvia::Errors::ConnectionError, 'connect failed')
+      expect(device).not_to be_connected
+      expect(mock_adapter).not_to be_connected('AA:BB:CC:DD:EE:FF')
+    end
+
     it 'disconnects automatically after a block' do
       block_state = []
 
