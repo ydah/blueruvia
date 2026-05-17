@@ -17,12 +17,15 @@ module BlueRuvia
         @properties = properties
         @value = nil
         @notifying = false
+        reset_notifying_on_disconnect
       end
 
       # @return [String] binary value
       # @raise [Errors::NotSupportedError]
       def read_value
-        raise Errors::NotSupportedError, 'No adapter available' unless adapter
+        ensure_adapter!
+        ensure_connected!
+        ensure_readable!
 
         @value = adapter.read_characteristic(device.address, service.uuid, @uuid)
       end
@@ -30,22 +33,32 @@ module BlueRuvia
       # @param data [String] binary data
       # @return [void]
       def write_value(data)
-        raise Errors::NotSupportedError, 'No adapter available' unless adapter
+        ensure_adapter!
+        ensure_connected!
+        ensure_writable!
 
         adapter.write_characteristic(device.address, service.uuid, @uuid, data, with_response: true)
+        @value = data
       end
+
+      alias write_value_with_response write_value
 
       # @param data [String] binary data
       # @return [void]
       def write_value_without_response(data)
-        raise Errors::NotSupportedError, 'No adapter available' unless adapter
+        ensure_adapter!
+        ensure_connected!
+        ensure_writable_without_response!
 
         adapter.write_characteristic(device.address, service.uuid, @uuid, data, with_response: false)
+        @value = data
       end
 
       # @return [self]
       def start_notifications
-        raise Errors::NotSupportedError, 'No adapter available' unless adapter
+        ensure_adapter!
+        ensure_connected!
+        ensure_notifiable!
 
         adapter.subscribe_characteristic(device.address, service.uuid, @uuid) do |new_value|
           @value = new_value
@@ -57,7 +70,9 @@ module BlueRuvia
 
       # @return [self]
       def stop_notifications
-        raise Errors::NotSupportedError, 'No adapter available' unless adapter
+        ensure_adapter!
+        ensure_connected!
+        ensure_notifiable!
 
         adapter.unsubscribe_characteristic(device.address, service.uuid, @uuid)
         @notifying = false
@@ -82,7 +97,8 @@ module BlueRuvia
       # @param uuid [String, nil]
       # @return [Array<GATT::Descriptor>]
       def get_descriptors(uuid = nil)
-        raise Errors::NotSupportedError, 'No adapter available' unless adapter
+        ensure_adapter!
+        ensure_connected!
 
         canonical = uuid ? UUID.canonical(uuid) : nil
         raw_descriptors = adapter.discover_descriptors(device.address, service.uuid, @uuid)
@@ -100,6 +116,42 @@ module BlueRuvia
 
       def adapter
         device.send(:adapter)
+      end
+
+      def ensure_adapter!
+        raise Errors::NotSupportedError, 'No adapter available' unless adapter
+      end
+
+      def ensure_connected!
+        raise Errors::InvalidStateError, 'Device is not connected' unless device.connected?
+      end
+
+      def ensure_readable!
+        return if properties.read?
+
+        raise Errors::NotSupportedError, "Characteristic #{@uuid} does not support read"
+      end
+
+      def ensure_writable!
+        return if properties.write?
+
+        raise Errors::NotSupportedError, "Characteristic #{@uuid} does not support write"
+      end
+
+      def ensure_writable_without_response!
+        return if properties.write_without_response?
+
+        raise Errors::NotSupportedError, "Characteristic #{@uuid} does not support write without response"
+      end
+
+      def ensure_notifiable!
+        return if properties.notify? || properties.indicate?
+
+        raise Errors::NotSupportedError, "Characteristic #{@uuid} does not support notifications"
+      end
+
+      def reset_notifying_on_disconnect
+        device.on(:gatt_server_disconnected) { @notifying = false }
       end
     end
   end

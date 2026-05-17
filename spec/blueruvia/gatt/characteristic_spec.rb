@@ -85,12 +85,119 @@ RSpec.describe BlueRuvia::GATT::Characteristic do
       ]
     end
 
+    describe '#read_value' do
+      it 'raises InvalidStateError when the device is disconnected' do
+        expect { characteristic.read_value }
+          .to raise_error(BlueRuvia::Errors::InvalidStateError)
+      end
+
+      it 'raises NotSupportedError when the characteristic is not readable' do
+        device.gatt.connect
+        unreadable = described_class.new(
+          uuid: '00002a38-0000-1000-8000-00805f9b34fb',
+          service: service,
+          properties: BlueRuvia::GATT::CharacteristicProperties.new
+        )
+
+        expect { unreadable.read_value }
+          .to raise_error(BlueRuvia::Errors::NotSupportedError, /does not support read/)
+      end
+
+      it 'reads and stores values when supported' do
+        device.gatt.connect
+        adapter.set_characteristic_value('00002a37-0000-1000-8000-00805f9b34fb', 'value')
+
+        expect(characteristic.read_value).to eq('value')
+        expect(characteristic.value).to eq('value')
+      end
+    end
+
+    describe '#write_value' do
+      it 'raises NotSupportedError when write with response is unsupported' do
+        device.gatt.connect
+
+        expect { characteristic.write_value('value') }
+          .to raise_error(BlueRuvia::Errors::NotSupportedError, /does not support write/)
+      end
+
+      it 'writes and stores values when supported' do
+        device.gatt.connect
+        writable = described_class.new(
+          uuid: '00002a38-0000-1000-8000-00805f9b34fb',
+          service: service,
+          properties: BlueRuvia::GATT::CharacteristicProperties.new(write: true)
+        )
+
+        writable.write_value('updated')
+
+        expect(writable.value).to eq('updated')
+      end
+    end
+
+    describe '#write_value_with_response' do
+      it 'aliases write_value' do
+        expect(characteristic.method(:write_value_with_response)).to eq(characteristic.method(:write_value))
+      end
+    end
+
+    describe '#write_value_without_response' do
+      it 'raises NotSupportedError when write without response is unsupported' do
+        device.gatt.connect
+
+        expect { characteristic.write_value_without_response('value') }
+          .to raise_error(BlueRuvia::Errors::NotSupportedError, /does not support write without response/)
+      end
+
+      it 'writes and stores values when supported' do
+        device.gatt.connect
+        writable = described_class.new(
+          uuid: '00002a39-0000-1000-8000-00805f9b34fb',
+          service: service,
+          properties: BlueRuvia::GATT::CharacteristicProperties.new(write_without_response: true)
+        )
+
+        writable.write_value_without_response('updated')
+
+        expect(writable.value).to eq('updated')
+      end
+    end
+
+    describe '#start_notifications' do
+      it 'raises NotSupportedError when notifications are unsupported' do
+        device.gatt.connect
+        silent = described_class.new(
+          uuid: '00002a38-0000-1000-8000-00805f9b34fb',
+          service: service,
+          properties: BlueRuvia::GATT::CharacteristicProperties.new(read: true)
+        )
+
+        expect { silent.start_notifications }
+          .to raise_error(BlueRuvia::Errors::NotSupportedError, /does not support notifications/)
+      end
+
+      it 'clears notifying state when the device disconnects' do
+        device.gatt.connect
+        characteristic.start_notifications
+
+        adapter.simulate_disconnection('AA:BB:CC:DD:EE:FF')
+
+        expect(characteristic).not_to be_notifying
+      end
+    end
+
     describe '#get_descriptors' do
       it 'returns descriptors from the adapter' do
+        device.gatt.connect
+
         descriptors = characteristic.get_descriptors
 
         expect(descriptors.size).to eq(1)
         expect(descriptors.first).to be_a(BlueRuvia::GATT::Descriptor)
+      end
+
+      it 'raises InvalidStateError when the device is disconnected' do
+        expect { characteristic.get_descriptors }
+          .to raise_error(BlueRuvia::Errors::InvalidStateError)
       end
     end
   end

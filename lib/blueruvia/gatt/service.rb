@@ -32,7 +32,8 @@ module BlueRuvia
       # @param uuid [String, nil] optional UUID filter
       # @return [Array<GATT::Characteristic>]
       def get_characteristics(uuid = nil)
-        raise Errors::NotSupportedError, 'No adapter available' unless adapter
+        ensure_adapter!
+        ensure_connected!
 
         canonical = uuid ? UUID.canonical(uuid) : nil
         raw_chars = adapter.discover_characteristics(device.address, @uuid)
@@ -55,7 +56,8 @@ module BlueRuvia
       # @param uuid [String, nil]
       # @return [Array<GATT::Service>]
       def get_included_services(uuid = nil)
-        raise Errors::NotSupportedError, 'No adapter available' unless adapter
+        ensure_adapter!
+        ensure_connected!
 
         filter_included_services(uuid).map do |service|
           self.class.new(
@@ -70,6 +72,14 @@ module BlueRuvia
 
       def adapter
         device.send(:adapter)
+      end
+
+      def ensure_adapter!
+        raise Errors::NotSupportedError, 'No adapter available' unless adapter
+      end
+
+      def ensure_connected!
+        raise Errors::InvalidStateError, 'Device is not connected' unless device.connected?
       end
 
       def build_characteristic(raw)

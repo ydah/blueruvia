@@ -16,7 +16,8 @@ module BlueRuvia
 
       # @return [String] binary value
       def read_value
-        raise Errors::NotSupportedError, 'No adapter available' unless adapter
+        ensure_adapter!
+        ensure_connected!
 
         @value = adapter.read_descriptor(device.address, service_uuid, char_uuid, @uuid)
       end
@@ -24,7 +25,8 @@ module BlueRuvia
       # @param data [String] binary data
       # @return [void]
       def write_value(data)
-        raise Errors::NotSupportedError, 'No adapter available' unless adapter
+        ensure_adapter!
+        ensure_connected!
 
         adapter.write_descriptor(device.address, service_uuid, char_uuid, @uuid, data)
         @value = data
@@ -38,6 +40,14 @@ module BlueRuvia
 
       def adapter
         device.send(:adapter)
+      end
+
+      def ensure_adapter!
+        raise Errors::NotSupportedError, 'No adapter available' unless adapter
+      end
+
+      def ensure_connected!
+        raise Errors::InvalidStateError, 'Device is not connected' unless device.connected?
       end
 
       def service_uuid

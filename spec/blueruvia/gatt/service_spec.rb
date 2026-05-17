@@ -57,10 +57,24 @@ RSpec.describe BlueRuvia::GATT::Service do
 
     describe '#get_included_services' do
       it 'returns included services from the adapter' do
+        device.gatt.connect
+
         services = service.get_included_services
 
         expect(services.size).to eq(1)
         expect(services.first.uuid).to eq('0000180f-0000-1000-8000-00805f9b34fb')
+      end
+
+      it 'raises InvalidStateError when the device is disconnected' do
+        expect { service.get_included_services }
+          .to raise_error(BlueRuvia::Errors::InvalidStateError)
+      end
+    end
+
+    describe '#get_characteristics' do
+      it 'raises InvalidStateError when the device is disconnected' do
+        expect { service.get_characteristics }
+          .to raise_error(BlueRuvia::Errors::InvalidStateError)
       end
     end
   end

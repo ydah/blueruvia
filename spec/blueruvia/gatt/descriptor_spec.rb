@@ -47,7 +47,13 @@ RSpec.describe BlueRuvia::GATT::Descriptor do
     end
 
     describe '#read_value' do
+      it 'raises InvalidStateError when the device is disconnected' do
+        expect { descriptor.read_value }
+          .to raise_error(BlueRuvia::Errors::InvalidStateError)
+      end
+
       it 'reads descriptor values from the adapter' do
+        device.gatt.connect
         adapter.set_descriptor_value('00002902-0000-1000-8000-00805f9b34fb', 'value')
 
         expect(descriptor.read_value).to eq('value')
@@ -56,6 +62,8 @@ RSpec.describe BlueRuvia::GATT::Descriptor do
 
     describe '#write_value' do
       it 'writes descriptor values via the adapter' do
+        device.gatt.connect
+
         descriptor.write_value('updated')
 
         expect(descriptor.value).to eq('updated')
