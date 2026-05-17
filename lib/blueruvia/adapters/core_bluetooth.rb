@@ -5,6 +5,7 @@ require_relative 'base'
 module BlueRuvia
   module Adapters
     class CoreBluetooth < Base # rubocop:disable Metrics/ClassLength
+      require_relative 'core_bluetooth/helper_runtime'
       require_relative 'core_bluetooth/ffi_bindings'
       require_relative 'core_bluetooth/delegate_proxy'
       require_relative 'core_bluetooth/process_client'

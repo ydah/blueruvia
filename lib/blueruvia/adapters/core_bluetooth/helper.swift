@@ -51,8 +51,13 @@ final class Bridge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     private lazy var central = CBCentralManager(delegate: self, queue: nil)
 
     private var queuedActions: [QueuedAction] = []
-    private var pendingOperation: PendingOperation?
+    private var pendingOperation: PendingOperation? {
+        didSet {
+            resetOperationTimer()
+        }
+    }
     private var scanTimer: DispatchSourceTimer?
+    private var operationTimer: DispatchSourceTimer?
 
     private var peripherals: [String: CBPeripheral] = [:]
     private var discoveredDevices: [String: [String: Any]] = [:]
@@ -60,6 +65,7 @@ final class Bridge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     private var characteristics: [String: CBCharacteristic] = [:]
     private var descriptors: [String: CBDescriptor] = [:]
     private var subscribedCharacteristics = Set<String>()
+    private let operationTimeout: TimeInterval = 10.0
 
     func start() {
         _ = central
@@ -934,6 +940,11 @@ final class Bridge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
             return
         }
 
+        cancelSideEffects(for: operation)
+        pendingOperation = nil
+    }
+
+    private func cancelSideEffects(for operation: PendingOperation) {
         switch operation.kind {
         case .scan:
             central.stopScan()
@@ -946,8 +957,44 @@ final class Bridge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
         default:
             break
         }
+    }
 
+    private func resetOperationTimer() {
+        operationTimer?.cancel()
+        operationTimer = nil
+
+        guard let operation = pendingOperation else {
+            return
+        }
+
+        guard case .scan = operation.kind else {
+            startOperationTimer(for: operation)
+            return
+        }
+    }
+
+    private func startOperationTimer(for operation: PendingOperation) {
+        let timer = DispatchSource.makeTimerSource(queue: .main)
+        timer.schedule(deadline: .now() + operationTimeout)
+        timer.setEventHandler { [weak self] in
+            self?.expireOperation(requestId: operation.requestId)
+        }
+        operationTimer = timer
+        timer.resume()
+    }
+
+    private func expireOperation(requestId: String) {
+        guard let operation = pendingOperation, operation.requestId == requestId else {
+            return
+        }
+
+        cancelSideEffects(for: operation)
         pendingOperation = nil
+        sendError(
+            id: operation.requestId,
+            code: "timeout",
+            message: "CoreBluetooth helper timed out waiting for a Bluetooth callback"
+        )
     }
 
     private func sendPendingResponse(_ result: Any) {

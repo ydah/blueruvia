@@ -6,6 +6,8 @@ require 'open3'
 require 'securerandom'
 require 'timeout'
 
+require_relative 'helper_runtime'
+
 module BlueRuvia
   module Adapters
     class CoreBluetooth
@@ -68,7 +70,7 @@ module BlueRuvia
         def ensure_process!
           return if process_alive?
 
-          runtime = @runtime || FFIBindings.load!
+          runtime = @runtime || HelperRuntime.load!
           @stdin, @stdout, @stderr, @wait_thr = @process_runner.call(runtime.fetch(:env), *runtime.fetch(:command))
           @closing = false
           start_output_threads
