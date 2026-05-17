@@ -59,6 +59,7 @@ module BlueRuvia
         ensure_adapter!
         ensure_connected!
         ensure_notifiable!
+        return self if notifying?
 
         adapter.subscribe_characteristic(device.address, service.uuid, @uuid) do |new_value|
           @value = new_value
@@ -73,11 +74,14 @@ module BlueRuvia
         ensure_adapter!
         ensure_connected!
         ensure_notifiable!
+        return self unless notifying?
 
         adapter.unsubscribe_characteristic(device.address, service.uuid, @uuid)
         @notifying = false
         self
       end
+
+      def on_value_changed(&) = on(:value_changed, &)
 
       # @return [Boolean]
       def notifying?
@@ -110,13 +114,9 @@ module BlueRuvia
 
       private
 
-      def device
-        service.device
-      end
+      def device = service.device
 
-      def adapter
-        device.send(:adapter)
-      end
+      def adapter = device.send(:adapter)
 
       def ensure_adapter!
         raise Errors::NotSupportedError, 'No adapter available' unless adapter

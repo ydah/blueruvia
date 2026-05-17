@@ -45,6 +45,17 @@ RSpec.describe BlueRuvia::GATT::Characteristic do
     end
   end
 
+  describe '#on_value_changed' do
+    it 'registers value_changed listeners' do
+      values = []
+      characteristic.on_value_changed { |value| values << value }
+
+      characteristic.emit(:value_changed, 'value')
+
+      expect(values).to eq(['value'])
+    end
+  end
+
   describe '#read_value' do
     it 'raises NotSupportedError without adapter' do
       expect { characteristic.read_value }.to raise_error(BlueRuvia::Errors::NotSupportedError)
@@ -183,6 +194,15 @@ RSpec.describe BlueRuvia::GATT::Characteristic do
           .to raise_error(BlueRuvia::Errors::NotSupportedError, /does not support notifications/)
       end
 
+      it 'does not subscribe twice when already notifying' do
+        allow(adapter).to receive(:subscribe_characteristic).and_call_original
+        device.gatt.connect
+
+        2.times { characteristic.start_notifications }
+
+        expect(adapter).to have_received(:subscribe_characteristic).once
+      end
+
       it 'clears notifying state when the device disconnects' do
         device.gatt.connect
         characteristic.start_notifications
@@ -190,6 +210,17 @@ RSpec.describe BlueRuvia::GATT::Characteristic do
         adapter.simulate_disconnection('AA:BB:CC:DD:EE:FF')
 
         expect(characteristic).not_to be_notifying
+      end
+    end
+
+    describe '#stop_notifications' do
+      it 'does not unsubscribe when notifications are already stopped' do
+        allow(adapter).to receive(:unsubscribe_characteristic).and_call_original
+        device.gatt.connect
+
+        characteristic.stop_notifications
+
+        expect(adapter).not_to have_received(:unsubscribe_characteristic)
       end
     end
 
