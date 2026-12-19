@@ -18,6 +18,6 @@ group :development, :test do
   gem 'rubocop', '~> 1.50'
   gem 'rubocop-rspec', '~> 3.0'
   gem 'simplecov', '~> 0.22'
-  gem 'webmock', '~> 3.23'
+  gem 'webmock', '~> 5.1'
   gem 'yard', '~> 0.9'
 end
