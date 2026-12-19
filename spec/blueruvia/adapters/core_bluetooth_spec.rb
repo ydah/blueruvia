@@ -2,7 +2,7 @@
 
 require 'blueruvia/adapters/core_bluetooth'
 
-# rubocop:disable RSpec/ExampleLength, RSpec/MultipleExpectations
+# rubocop:disable-next RSpec/ExampleLength, RSpec/MultipleExpectations
 RSpec.describe BlueRuvia::Adapters::CoreBluetooth do
   subject(:adapter) { described_class.new(client: client, delegate_proxy: delegate_proxy) }
 
@@ -269,4 +269,3 @@ RSpec.describe BlueRuvia::Adapters::CoreBluetooth do
     )
   end
 end
-# rubocop:enable RSpec/ExampleLength, RSpec/MultipleExpectations

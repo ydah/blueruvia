@@ -4,7 +4,7 @@ require 'fileutils'
 require 'tmpdir'
 require 'blueruvia/adapters/core_bluetooth'
 
-# rubocop:disable RSpec/ExampleLength
+# rubocop:disable-next RSpec/ExampleLength
 RSpec.describe BlueRuvia::Adapters::CoreBluetooth::HelperRuntime do
   describe '.load!' do
     it 'returns the helper command and module cache env on macOS' do
@@ -41,4 +41,3 @@ RSpec.describe BlueRuvia::Adapters::CoreBluetooth::HelperRuntime do
     end
   end
 end
-# rubocop:enable RSpec/ExampleLength

@@ -4,7 +4,7 @@ require 'json'
 require 'stringio'
 require 'blueruvia/adapters/core_bluetooth'
 
-# rubocop:disable RSpec/ExampleLength, RSpec/MultipleMemoizedHelpers
+# rubocop:disable-next RSpec/ExampleLength, RSpec/MultipleMemoizedHelpers
 RSpec.describe BlueRuvia::Adapters::CoreBluetooth::ProcessClient do
   subject(:client) do
     described_class.new(
@@ -100,4 +100,3 @@ RSpec.describe BlueRuvia::Adapters::CoreBluetooth::ProcessClient do
     end
   end
 end
-# rubocop:enable RSpec/ExampleLength, RSpec/MultipleMemoizedHelpers

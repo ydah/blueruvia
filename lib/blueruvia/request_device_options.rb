@@ -130,7 +130,7 @@ module BlueRuvia
         raise Errors::BlueRuviaError, 'Must specify either filters or accept_all_devices'
       end
 
-      raise Errors::BlueRuviaError, 'Filters array must not be empty' if @filters&.empty?
+      raise Errors::BlueRuviaError, 'Filters array must not be empty' if @filters && @filters.empty?
     end
 
     def matches_filter?(filter, device_info)

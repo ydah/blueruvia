@@ -2,7 +2,7 @@
 
 require 'blueruvia/adapters/core_bluetooth'
 
-# rubocop:disable RSpec/ExampleLength
+# rubocop:disable-next RSpec/ExampleLength
 RSpec.describe BlueRuvia::Adapters::CoreBluetooth::DelegateProxy do
   subject(:delegate_proxy) { described_class.new }
 
@@ -58,4 +58,3 @@ RSpec.describe BlueRuvia::Adapters::CoreBluetooth::DelegateProxy do
     end
   end
 end
-# rubocop:enable RSpec/ExampleLength
